@@ -6,8 +6,14 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageChops, ImageColor, ImageOps, UnidentifiedImageError
+
+if __package__:
+    from .study_maps import prepare_maps
+else:
+    from study_maps import prepare_maps
 
 VIEWS = ("front", "left", "back")
 MODELS = {".blend", ".fbx", ".obj", ".gltf", ".glb", ".vrm", ".dae", ".usd", ".usdz"}
@@ -138,12 +144,15 @@ def study_model(opt):
                "--python-exit-code", "1", "-P", str(helper), "--",
                str(opt.source.resolve(strict=True)), str(opt.output.resolve()),
                f"--front={opt.front}", "--width", str(opt.width), "--samples", str(opt.samples)]
-    for key in ("include", "exclude"):
+    command.append(f"--shading={opt.shading}")
+    for key in ("include", "exclude", "material"):
         for pattern in getattr(opt, key):
             command.append(f"--{key}={pattern}")
     if opt.inspect_only:
         command.append("--inspect-only")
-    subprocess.run(command, check=True)
+    with TemporaryDirectory(prefix="figure-maps-") as scratch:
+        command.extend(prepare_maps(opt, scratch))
+        subprocess.run(command, check=True)
     report = json.loads((opt.output / "study.json").read_text(encoding="utf-8"))
     if opt.inspect_only:
         print(json.dumps({"visible_meshes": report["selected"], "front": report["front"]}))
@@ -157,6 +166,11 @@ def study_model(opt):
         sheet = compose(images, opt.width)
         with (opt.output / f"{kind}.png").open("xb") as f:
             sheet.save(f, format="PNG")
+        if kind == "shaded":
+            preview = Image.new("RGB", sheet.size, "#e8e8e8")
+            preview.paste(sheet, (0, 0), sheet.getchannel("A"))
+            with (opt.output / "preview.png").open("xb") as f:
+                preview.save(f, format="PNG")
     with (opt.output / "alignment.json").open("x", encoding="utf-8") as f:
         json.dump(checks, f, indent=2)
     print("Saved both sheets. Check the camera orientation and materials visually.")
@@ -177,7 +191,15 @@ def main(args=None):
     study.add_argument("--exclude", action="append", default=[], help="Mesh name or glob. Repeatable")
     study.add_argument("--front", choices=["auto", "+X", "-X", "+Y", "-Y"], default="auto")
     study.add_argument("--width", type=int, default=3072)
-    study.add_argument("--samples", type=int, default=8)
+    study.add_argument("--samples", type=int, default=16)
+    study.add_argument("--shading", choices=("figure", "simple"), default="figure",
+                       help="Use a matte figure finish or the original simple shading")
+    study.add_argument("--material", action="append", default=[], metavar="PATTERN=ROLE",
+                       help="Override a figure material role, e.g. '*Fringe*=hair'. Repeatable")
+    study.add_argument("--hair-mask", type=Path, help="Optional hair edge mask in the green channel")
+    study.add_argument("--hair-spec", type=Path, help="Optional hair highlight mask in alpha")
+    study.add_argument("--body-mask", type=Path, help="Optional shared body material classes in alpha")
+    study.add_argument("--no-auto-maps", action="store_true", help="Skip automatic atlas discovery")
     split = commands.add_parser("split", help="Crop front, anatomical left, and back as PNGs")
     split.add_argument("sheet", type=Path)
     split.add_argument("output", type=Path, help="New directory for views and layout.json")

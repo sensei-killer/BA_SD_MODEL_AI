@@ -34,6 +34,8 @@ The person commissioning the model should not have to open Blender, split images
 
 The local tools inventory files, measure Blender and FBX references, render matched flat and shaded views in Blender, check their silhouettes, and assemble or split 16:9 sheets.
 
+The [default shaded preview](docs/tools.md#material-settings) has the finish of a painted figure. Soft highlights follow the hair, matte cloth retains its folds, and nearby parts cast short contact shadows. Keep the flat version for color sampling. Use the shaded version to judge form.
+
 The agent still selects the right outfit, verifies the face and materials, and builds the final asset. The tools do not include hosted image or 3D generation clients. They render an existing model. Creating a new design requires a separate image tool or artwork by the agent.
 
 This is an independent project. Examples and targets come from the supplied references. No game assets or official production specifications are included. See [LICENSE](LICENSE) for the repository license.

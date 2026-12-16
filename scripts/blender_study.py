@@ -10,6 +10,10 @@ import sys
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from preview_material import apply_figure_finish, choose_role, parse_roles
+from face_shading import share_face_shading
+
 
 AXES = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0)}
 UP = Vector((0, 0, 1))
@@ -152,7 +156,7 @@ def make_preview_material(source, warnings):
     strength.inputs[1].default_value = 0.0
     strength.inputs[2].default_value = 1.0
     links.new(strength.outputs[0], emit.inputs["Strength"])
-    return mat, strength
+    return mat, emit, strength
 
 
 def build_scene(objects, graph, width, samples, warnings):
@@ -199,10 +203,11 @@ def build_scene(objects, graph, width, samples, warnings):
     if not points:
         raise ValueError("No visible geometry in the selection")
     lo, hi = (Vector([func(v) for v in zip(*points)]) for func in (min, max))
-    return scene, [s for m, s in cache.values()], (lo + hi) * 0.5, hi - lo
+    previews = {src.name if src else "<unassigned>": val for src, val in cache.items()}
+    return scene, previews, (lo + hi) * 0.5, hi - lo
 
 
-def render_views(scene, strengths, center, size, front, output):
+def render_views(scene, previews, center, size, front, output, shading, roles, maps):
     camera = scene.camera
     ratio = scene.render.resolution_y / scene.render.resolution_x
     span = max(size.z, max(size.x, size.y) * ratio) * 1.12
@@ -213,10 +218,17 @@ def render_views(scene, strengths, center, size, front, output):
     camera.data.clip_end = max(10, 10 * span)
     directions = {"front": front, "left": UP.cross(front), "back": -front}
     transforms = {}
-    for mode, gain, offset in (("flat", 0.0, 1.0), ("shaded", 0.43, 0.61)):
-        for strength in strengths:
-            strength.inputs[1].default_value = gain
-            strength.inputs[2].default_value = offset
+    shared = False
+    for mode in ("flat", "shaded"):
+        if mode == "shaded":
+            material_roles = {m: roles[k] for k, (m, _, _) in previews.items() if k in roles}
+            shared = share_face_shading(scene, material_roles, max(size))
+            for material, (mat, emit, strength) in previews.items():
+                if shading == "figure":
+                    apply_figure_finish(mat, emit, roles[material], max(size), shared, maps)
+                else:
+                    strength.inputs[1].default_value = 0.43
+                    strength.inputs[2].default_value = 0.61
         (output / mode).mkdir()
         for name, direction in directions.items():
             camera.location = center + direction * (3 * span)
@@ -227,7 +239,7 @@ def render_views(scene, strengths, center, size, front, output):
                 raise RuntimeError(f"Failed to render {mode}/{name}")
             transforms[name] = {"location": list(camera.location),
                                 "rotation_euler": list(camera.rotation_euler)}
-    return {"center": list(center), "ortho_scale": span, "views": transforms}
+    return {"center": list(center), "ortho_scale": span, "views": transforms}, shared
 
 
 def main():
@@ -239,8 +251,15 @@ def main():
     parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--front", choices=["auto", *AXES], default="auto")
     parser.add_argument("--width", type=int, default=3072)
-    parser.add_argument("--samples", type=int, default=8)
+    parser.add_argument("--samples", type=int, default=16)
+    parser.add_argument("--shading", choices=("figure", "simple"), default="figure")
+    parser.add_argument("--material", action="append", default=[])
+    parser.add_argument("--hair-mask", type=Path)
+    parser.add_argument("--hair-spec", type=Path)
+    parser.add_argument("--body-mask", type=Path)
+    parser.add_argument("--auto-map", action="append", default=[])
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    rules = parse_roles(args.material)
     src, out = args.source.resolve(strict=True), args.output.resolve()
     if args.width < 48 or args.width % 48 or args.samples < 1:
         raise ValueError("Width must be a positive multiple of 48 and samples must be positive")
@@ -269,9 +288,33 @@ def main():
         raise ValueError("No visible mesh matches the selection")
     out.mkdir(parents=True)
     if not args.inspect_only:
-        scene, strengths, center, size = build_scene(selected, graph, args.width, args.samples,
-                                                      report["warnings"])
-        report["camera"] = render_views(scene, strengths, center, size, Vector(AXES[axis]), out)
+        scene, previews, center, size = build_scene(selected, graph, args.width, args.samples,
+                                                    report["warnings"])
+        roles = {name: choose_role(name, rules) for name in previews} if args.shading == "figure" else {}
+        maps = {}
+        for key in ("hair_mask", "hair_spec", "body_mask"):
+            path = getattr(args, key)
+            if path:
+                target = key.split("_")[0]
+                if key in args.auto_map:
+                    expected = f"{src.stem}_{target}".lower()
+                    matches = [m for m, role in roles.items() if role == target]
+                    if len(matches) != 1 or matches[0].lower() != expected:
+                        report["warnings"].append(f"Skipped {key}. No unique material name match")
+                        continue
+                if target not in roles.values():
+                    raise ValueError(f"No matching material for {key} in figure mode")
+                image = bpy.data.images.load(str(path.resolve(strict=True)), check_existing=False)
+                image.colorspace_settings.name = "Non-Color"
+                image.alpha_mode = "CHANNEL_PACKED"
+                maps[key] = image
+        report["shading"] = {"style": args.shading, "material_roles": roles, "samples": args.samples,
+                             "automatic_maps": sorted(set(args.auto_map).intersection(maps)),
+                             "maps": {key: getattr(args, key).name for key in maps}}
+        camera, shared = render_views(scene, previews, center, size, Vector(AXES[axis]), out,
+                                      args.shading, roles, maps)
+        report["camera"] = camera
+        report["shading"]["shared_face_shading"] = shared
     (out / "study.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("RESULT", json.dumps({"meshes": len(meshes), "selected": len(selected),
                                 "front": axis, "warnings": report["warnings"]}))

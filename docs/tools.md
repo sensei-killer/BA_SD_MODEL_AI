@@ -29,10 +29,26 @@ python scripts/prep.py study work/example/clean.blend work/example/final --front
 1. Read `study.json` for mesh names, evaluated triangle counts, UV layers, bounds, material images, bone counts, and basic source weight statistics. The report covers meshes in the active view layer. Weights count positive vertex group assignments to deform bones. Rigid bone parenting needs separate inspection.
 2. Inspect the thumbnails and choose one costume. The default includes all visible meshes enabled for rendering. Use repeatable, case-sensitive `--include` and `--exclude` patterns to isolate the intended pieces. Exclusions take precedence. The example names are placeholders for actual mesh names.
 3. Front is the direction from the model toward the front camera in a Z-up scene. Auto mode estimates it from paired limb names. Check the result visually. If the rig is missing or ambiguous, supply `--front=-Y`, `--front=+Y`, `--front=-X`, or `--front=+X`. Objects facing a diagonal direction need alignment on a working copy.
-4. The tool renders the current evaluated pose with three orthographic cameras at one scale. It takes base color and opacity from a Principled BSDF, then adds soft shading from camera-space normals for the shaded pass. This is a MatCap-style preview. Inspect custom shaders, atlas-driven expressions, missing textures, and alpha. Convert unsupported materials to a simple preview setup in a private copy. Non-mesh objects and collection instances require conversion to meshes first.
+4. The tool renders the current evaluated pose from three orthographic views at one scale. It takes base color and opacity from a Principled BSDF, then applies the selected material treatment to a temporary copy for the shaded pass. Inspect custom shaders, atlas-driven expressions, missing textures, and alpha. Convert unsupported materials to a simple preview setup in a private copy. Non-mesh objects and collection instances require conversion to meshes first.
 5. Open `flat.png` and `shaded.png` plus their three individual PNGs in `flat/` and `shaded/`. The default sheet is 3072 x 1728. The tool checks for empty or clipped frames, identical alpha masks across treatments, and a visible RGB difference. See `alignment.json` for occupied bounds. These checks cannot establish identity, correct view order, or design fidelity. Check the face and asymmetric details manually as the executing agent.
 
-Run the optional Blender smoke test with `python tests/blender_smoke.py --blender blender`. It builds a temporary synthetic scene, exercises inspection and rendering, and checks the original file and image alignment.
+### Material settings
+
+The default `--shading figure` uses broad, camera-relative highlights and short-range ambient occlusion. The output includes a light gray `preview.png` for review. Use the transparent `shaded/` views for modeling and `flat.png` for color sampling. To compare against the original uniform shading, run a separate study with `--shading simple`. Keep the same sample count, width, and source pose.
+
+The agent can override inferred material names with repeatable, case-sensitive patterns such as `--material "*Fringe*=hair" --material "*Uniform*=cloth"`. The last matching rule wins. Available roles are `hair`, `cloth`, `skin`, `face`, `expression`, `detail`, `accent`, `body`, and `matte`. Unknown materials use matte shading. Where possible, expression decals share shading with the closest face surface. Check `study.json` for the assigned roles, active maps, and whether face shading was shared.
+
+For a model named `Sample.fbx` or `Sample.blend`, the tool checks for these optional PNGs beside the model. Automatic selection requires a matching base image size, compatible channel values, and one matching material named `Sample_Hair` or `Sample_Body`. This convention is specific to some exports. Always inspect the results.
+
+| Optional file | Manual override | Expected data |
+| --- | --- | --- |
+| `Sample_Hair_Mask.png` | `--hair-mask` | Green marks the edges of hair locks. |
+| `Sample_Hair_Spec.png` | `--hair-spec` | Alpha marks the soft highlight bands. A temporary copy is softened. |
+| `Sample_Body_Mask.png` | `--body-mask` | Packed alpha near 0.2 indicates skin, 0.6 indicates trim, and 0.4 or 0.8 indicates fabric. |
+
+Pass `--no-auto-maps` to skip discovery. Manual overrides take the path to a verified map and affect all materials with its corresponding role. They use the active render UVs. If several atlases share a role, isolate the correct materials first. Never use a highlight mask as evidence of a physical cut in a surface.
+
+Run the optional Blender smoke test with `python tests/blender_smoke.py --blender blender`. It builds a temporary scene and checks both treatments, atlas discovery, file integrity, and image alignment.
 
 ## Split
 

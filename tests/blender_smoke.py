@@ -28,7 +28,7 @@ for name, position, color in [
                                         location=position)
     obj = bpy.context.object
     obj.name = name
-    mat = bpy.data.materials.new(name)
+    mat = bpy.data.materials.new({"Main": "fixture_Hair", "Marker": "fixture_Body"}.get(name, name))
     node = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     node.inputs["Base Color"].default_value = color
     obj.data.materials.append(mat)
@@ -45,6 +45,15 @@ def run(blender):
         script.write_text(FIXTURE, encoding="utf-8")
         subprocess.run([blender, "-b", "--factory-startup", "--disable-autoexec",
                         "--python-exit-code", "1", "-P", str(script), "--", str(folder)], check=True)
+        for component in ("Hair", "Body"):
+            stem = folder / f"fixture_{component}"
+            Image.new("RGB", (64, 64), "gray").save(stem.with_suffix(".png"))
+            mask = Image.new("RGBA", (64, 64), (0, 0, 0, 51))
+            mask.paste((0, 180, 0, 204), (0, 0, 32, 64))
+            mask.save(folder / f"fixture_{component}_Mask.png")
+        spec = Image.new("RGBA", (64, 64))
+        spec.paste((0, 0, 0, 76), (10, 10, 54, 54))
+        spec.save(folder / "fixture_Hair_Spec.png")
         for ext in ("blend", "fbx"):
             source = folder / f"fixture.{ext}"
             digest = hashlib.sha256(source.read_bytes()).digest()
@@ -60,8 +69,12 @@ def run(blender):
                            check=True)
             info = json.loads((result / "study.json").read_text(encoding="utf-8"))
             assert set(info["selected"]) == {"Main", "Marker"}
+            assert info["shading"]["style"] == "figure"
+            assert set(info["shading"]["automatic_maps"]) == {"hair_mask", "hair_spec", "body_mask"}
             assert info["camera"]["views"]["left"]["location"][0] > 0
             assert (result / "alignment.json").is_file()
+            with Image.open(result / "preview.png") as preview:
+                assert preview.mode == "RGB" and preview.getpixel((0, 0)) == (232, 232, 232)
             sheets = []
             for mode in ("flat", "shaded"):
                 with Image.open(result / f"{mode}.png") as sheet:
@@ -73,6 +86,23 @@ def run(blender):
                             assert image.size == crop.size
                             assert not ImageChops.difference(crop, image).getbbox(alpha_only=False)
             assert not ImageChops.difference(*sheets).getbbox()
+            if ext == "blend":
+                for variant, extra in (
+                    ("simple", ["--shading", "simple"]),
+                    ("face", ["--no-auto-maps", "--material", "*Hair=face",
+                              "--material", "*Body=expression"]),
+                ):
+                    other = folder / variant
+                    subprocess.run([*cmd, str(other), *options, "--front=-Y", "--exclude",
+                                    "Extra*", *extra], check=True)
+                    report = json.loads((other / "study.json").read_text(encoding="utf-8"))
+                    assert report["shading"]["shared_face_shading"] == (variant == "face")
+                    assert not report["shading"]["maps"]
+                    with Image.open(other / "flat.png") as a, Image.open(result / "flat.png") as b:
+                        assert not ImageChops.difference(a, b).getbbox(alpha_only=False)
+                    with Image.open(other / "shaded.png") as a, Image.open(result / "shaded.png") as b:
+                        delta = ImageChops.difference(a, b)
+                        assert delta.getbbox(alpha_only=False) and not delta.getchannel("A").getbbox()
             assert hashlib.sha256(source.read_bytes()).digest() == digest
     print("Blender and FBX reference checks passed.")
 

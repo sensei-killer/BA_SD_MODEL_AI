@@ -8,6 +8,7 @@ The agent runs these checks, fixes failures, and repeats affected tests. Use the
 | --- | --- | --- |
 | Identity | Compare the approved face, head-to-body ratio, and protected features in the same pose and projection. | Front and side overlays, close-up, measured landmark differences |
 | Design | Check silhouette, colors, front-to-back continuity, accessory counts, and left/right placement. | Flat and shaded three-view sheets, plus a three-quarter render |
+| Material reference | Check hair separation, soft facial transitions, fabric volume, and contact shadows. Verify that printed details remain flat and that shading has not changed the silhouette. | Matched close-ups of the hair, mouth, and layered clothing |
 | Geometry | Measure final triangulated counts by part. Inspect open boundaries, unintended internal faces, normals, intersections, loose geometry, and joint loops. | Counts and wireframe views, including any intentional open shells |
 | UVs | Check missing UVs, unintended overlap, distortion, texel density, seams, and padding at target resolution. | UV overlay, checker render, and documented exceptions |
 | Textures | Reopen without source folders. Check image links, color treatment, masks, alpha edges, and painted detail at gameplay size. | Material list, atlas sizes, close-up and small preview |

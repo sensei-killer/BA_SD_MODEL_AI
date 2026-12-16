@@ -40,22 +40,31 @@ Choose comparable characters by proportions, outfit complexity, and intended use
 1. Run the [model study](tools.md#study) on a working copy or open a clean Blender scene. Resolve missing textures from nearby files. Inspect color, mask, and alpha channels before assigning them. Look for alternate bodies, overlapping costumes, and cutscene props. Compare low-resolution previews of plausible sets and render only one outfit. Keep a neutral pose with visible hands and separated limbs.
 2. Use orthographic cameras. Define front by the face and **left by the character's anatomical left**. The left camera looks at the character's left side. Confirm orientation with an asymmetric feature. Record camera transforms, pose, scale, and ground line.
 3. Center the same body axis in all views. Fit the largest projected extent across all three cameras, including hair and floating accessories. Leave visible clearance, use one scale, and align the feet. Do not independently zoom each view.
-4. Use a 16:9 canvas with three equal columns in the order **front, left, back**. A convenient default is 3072 x 1728 with three 1024 x 1728 panels. Keep labels, dividers, extra poses, and shadows off the generation inputs.
+4. Use a 16:9 canvas with three equal columns in the order **front, left, back**. A convenient default is 3072 x 1728 with three 1024 x 1728 panels. Keep labels, dividers, extra poses, and background shadows off the generation inputs.
 5. Render the base character and prepare a clean base image if none exists. Give the image tool the base image, base turnaround, and new design, each with its role stated. A service such as Nano Banana may be used when available and authorized. A local paint or render pass can serve the same role.
 
 ### Generate one design in two treatments
 
 First establish the **flat-color master**. Retain authored color details, linework, and intentional painted accents. Exclude scene lighting, cast shadows, highlights from the light rig, and ambient occlusion. For renders, use an unlit color path that preserves transparency.
 
-Then derive the **shaded version** from that master. Keep the base colors visible under soft, neutral, MatCap-style shading. Lock the existing silhouette, pose, camera, seams, palette, accessory count, and face. For a 3D source, render the same scene twice with only the shading changed. For image editing, use the flat master as the edit input and restrict the edit to lighting. Do not request two independent redesigns.
+Derive the **shaded modeling reference** from that master. Aim for a painted figure with a soft satin finish. Lock the silhouette, pose, camera, seams, palette, accessory count, and face. Render the same scene twice or edit the flat master in place. Use any additional material example only for its surface treatment. Its character, clothing, typography, background, and view order have no authority over the design.
+
+| Surface | What should be visible | Watch for |
+| --- | --- | --- |
+| Hair | Broad highlights following the existing locks, with soft separation at overlaps | Stripes, white streaks, or invented grooves |
+| Face and skin | A gentle transition around cheeks and chin, with readable eyes and mouth | Decal borders, hollow eyes, and waxy hot spots |
+| Clothing | Matte folds, sleeve volume, and the thickness of collars and hems | Gloss that covers the print or turns a flat motif into relief |
+| Accessories | Small, controlled highlights and local contact shadows | Black halos around parts or highlights that erase the silhouette |
+
+Inspect the three views at full size and at thumbnail size. An edge that appears only in the shaded version might be a material boundary. Confirm it in the flat version or source mesh before modeling a new seam.
 
 #### Example design instruction
 
 > Use the base portrait for identity, the base turnaround for proportions and pose, and the design for the outfit. Draw the same character from the front, the character's left, and the back. Keep the feet aligned and the whole silhouette inside each column. Preserve every asymmetric detail on its original side. Use flat local colors, a plain background, and no labels.
 
-#### Example shading instruction
+#### Example material instruction
 
-> Edit only the lighting of the supplied sheet. Add gentle neutral shading that reveals volume while preserving local colors. Keep every contour, landmark, garment edge, and accessory in the same pixel position. Keep the background unchanged.
+> Give this exact turnaround the soft satin finish of a painted collectible figure. Use broad highlights that follow the existing hair locks, smooth skin with gentle cheek and chin shading, and matte fabric with readable folds. Add short, soft contact shadows where parts meet, especially beneath the bangs, around the collar, and along overlapping layers. Keep eyes, mouth, patterns, colors, and every contour in place across all three views. Keep the pose, camera, framing, and background unchanged. Avoid hard cast shadows, mirror reflections, extra grooves, outlines, text, and new details.
 
 Overlay the two outputs and inspect face, hem, cuffs, hair tips, floating parts, and ground line. Compare front and back for consistent left/right details. Repair drift before proceeding. A convenient filename or a claimed 16:9 ratio does not establish the actual layout. Inspect borders and gutters. For irregular sheets, locate each full silhouette, recenter with padding at a shared scale, and verify the seams before splitting. Keep the original.
 
@@ -64,6 +73,8 @@ Check a face close-up against the identity reference, even when the silhouettes 
 ## 4. Evaluate optional 3D drafts
 
 Split the verified shaded sheet into `front.png`, `left.png`, and `back.png`. Keep the flat sheet for painting. Check the selected provider's actual view labels and accepted inputs. Do not mirror a left view into a right view for an asymmetric character.
+
+To evaluate a material change, compare both input sets on the same service and version when authorized. Keep pose, camera, resolution, settings, and seed fixed where supported. Judge the untextured meshes from the front, side, back, and an unseen angle. Check for fused layers, missing pieces, and grooves copied from highlights. A clearer preview alone does not establish that reconstruction improved.
 
 Use authorized Hunyuan 3D or Tripo access when it adds value. If both are available within budget, compare their results using the same views. Save the input hashes, job ID, settings, original output, and an FBX working copy when conversion is needed. Check job status before resubmitting. Never repeat a charge just because a request timed out.
 
