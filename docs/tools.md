@@ -12,6 +12,64 @@ python -m unittest discover -s tests -v
 
 The tool runs locally. It creates new outputs and refuses to replace existing files or split directories. Use a new revision path when rerunning. Keep inventories private, as relative filenames may identify a project.
 
+## Optional character lookup
+
+Use this only to locate a missing base in an authorized local installation. Skip it when the model is available or the brief only calls for a style. The other commands work independently. Keep all bundles, names, indexes, and extracted files private.
+
+With a local configuration in place, go directly from a name to a private reference. The examples use fictional names.
+
+```sh
+python scripts/unpack.py "Sample Winter" --out work/example/study/base
+python scripts/prep.py study work/example/study/base/sample_winter.blend work/example/study/views
+```
+
+The first command reads the existing index, checks the selected files, follows the selected meshes' material and texture references, and creates a new directory. It contains an editable `.blend` with packed textures, individual PNGs, and a short `source.json` record. Reuse the result on later runs. The second command is optional.
+
+### Local setup
+
+Plain lookup and table export use only Python's standard library. Install `UnityPy` only for `--files` or `--out` with `python -m pip install UnityPy==1.23.0`. Extraction also needs Blender. The helper was tested with Blender 5.2.2.
+
+Use `--config PATH` or put a private `unpack.json` in a `shared/` folder alongside the checkout. Use paths relative to the configuration file for the data folders. Set `blender` to an executable on the search path or an absolute path. All fields except `index` are optional for plain lookup.
+
+```json
+{
+  "index": "indexes",
+  "root": "bundles",
+  "preload": "shared-bundles",
+  "blender": "blender",
+  "aliases": {"Sample Winter": "sample_winter", "Example": "ch0123"}
+}
+```
+
+| Existing file in the index folder | When needed | Expected data |
+| --- | --- | --- |
+| `bundle_index.json` | Lookup | A `bundles` object keyed by filename, with object counts under `types` and optional byte count `size` |
+| `bundle_files.json` | File list or extraction | Bundle filename to list of internal serialized file names (CAB IDs) |
+| `preload_cab_map.json` | Shared dependencies | CAB ID to filename under `preload` |
+
+To run without a configuration, pass `--index` with a file or directory. Add `--root`, `--preload`, and `--blender` as needed. An explicit `--index` skips the default configuration. Use `--config` as well to override individual settings.
+
+### Lookup options
+
+| Goal | Command |
+| --- | --- |
+| Get one mesh filename as JSON | `python scripts/unpack.py sample_winter` |
+| List the selected source paths without creating files | `python scripts/unpack.py ch0123 --files` |
+| Select a numbered outfit from the reported options | `python scripts/unpack.py ch0123 --body CH0123_Body02 --out work/example/study/alternate` |
+| Export an optional cross-reference for people to read | `python scripts/unpack.py --table local/characters.tsv` |
+
+Exact keys, numeric shortcuts such as `123` for `ch0123`, and local aliases are supported. For a longer list, set `aliases` to the relative path of a TSV with `asset_key` and `aliases` columns. Separate names with ` / `. Only these columns are used. The current index supplies filenames even when an older table has a `mesh_bundle` column. No table export or update is part of a normal job.
+
+The lookup filters character dependency bundles by mesh, skinned renderer, and animator counts. Ambiguous keys or numbered bodies stop with candidates. Resolve the choice from available evidence. A missing file or a changed indexed size calls for checking that source and its index. The tool never rebuilds the index.
+
+### Reference limits
+
+The importer recognizes key-prefixed body, head, face, hair, and halo renderers. Numbered outfits share the unnumbered parts. Other naming schemes or split bundles may require manual inspection. It follows file and object IDs for the chosen parts, preserves mesh triangles, UVs, material slots, bind positions, and weights, and uses simple base-color materials. Bone display lengths are approximate. Check `source.json` for missing optional maps.
+
+Review the preview for missing accessories, the intended outfit, and a complete face. The game shader, animated expressions, and runtime attachments are outside the importer. A mouth atlas may be packed even if the static preview lacks a mouth. Use verified facial references before drawing conclusions. The source bundles remain read-only.
+
+Run `python tests/reference_smoke.py --blender blender` to test the importer with a synthetic skinned mesh and a rigid marker. It reopens a standalone copy and checks UVs, normals, packed images, weights, and deformation.
+
 ## Inventory
 
 Scan a permitted folder recursively for common model and image extensions. The JSON records relative paths, sizes, SHA-256 hashes, duplicate matches, and image dimensions when readable. It does not load mesh data or decide which model depicts a character. Inspect the contents separately. A hash identifies identical bytes, not visual similarity.

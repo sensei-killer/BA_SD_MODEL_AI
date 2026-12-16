@@ -18,6 +18,8 @@ Start from the design or description. Determine whether this is an outfit for an
 
 Inspect images, materials, geometry, rest poses, and skeletons. Group each model with its textures. A filename is a clue, not proof of identity. Deduplicate identical files. Check existing outputs against source hashes, settings, and tool versions before reusing them.
 
+Use an available model directly. For a missing same-character reference, [extract the selected base](tools.md#optional-character-lookup) into the private study folder if an authorized local index is available. Check the character, costume, halo, and expression layers in a preview. For a style-only brief, work from the design and permitted benchmarks without consulting a game index.
+
 If only a design is available, infer a provisional base from the design and any permitted style references. Mark unobserved details as estimates. For an exact outfit match, explain which traits remain unverifiable without a same-character reference. Do not silently switch characters.
 
 ## 2. Decide which reference controls each feature

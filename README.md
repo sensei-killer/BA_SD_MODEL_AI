@@ -12,6 +12,8 @@ Have your agent clone this repository into its workspace. Point it at the design
 
 For an original character, replace the outfit instruction with a description of the new character. Mention a target rig, engine, or budget only if it matters. A design alone is enough to **start**. Exact compatibility with a particular asset requires evidence from that asset.
 
+Already have a model or just want the style? Skip extraction. When a specific base is missing, the agent can [find and extract a local reference](docs/tools.md#optional-character-lookup) with one command using an existing bundle index. No database, background service, or recurring scan is required.
+
 ## What the agent does
 
 | Before approval | After approval |
@@ -28,7 +30,7 @@ The person commissioning the model should not have to open Blender, split images
 2. [Production guide](docs/production.md) covers reference selection, cameras, image generation, modeling, and delivery.
 3. [Plan template](templates/plan.md) is filled in by the agent and reviewed once by the user.
 4. [Acceptance checks](docs/acceptance.md) specify what counts as a finished asset.
-5. [Local tools](docs/tools.md) explain the inventory and turnaround commands.
+5. [Local tools](docs/tools.md) cover optional character lookup, inventory, and turnarounds.
 
 ## Implementation status
 

@@ -11,6 +11,13 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+*.bundle
+*.tsv
+unpack.json
+bundle_index.json
+bundle_files.json
+*cab_map.json
+source.json
 .DS_Store
 Thumbs.db
 
