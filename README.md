@@ -16,6 +16,8 @@ Already have a model or just want the style? Skip extraction. When a specific ba
 
 Local lookup accepts Chinese, English, Japanese, and Korean names from a private table. The [default export](docs/tools.md#character-export) saves a packed Blender file and a rigged FBX with the selected outfit, halo, carried items, equipment, and accessories. Render clean turnarounds directly from the same Blender file. Outlines, effects, and scene assets are available only with the optional [full source export](docs/tools.md#full-source-export).
 
+For a request covering every local version of a character, the agent can [export separate models and turnarounds](docs/tools.md#multiple-versions) in one pass. Each model has a check report. Original textures stay available alongside any static display maps.
+
 ## What the agent does
 
 | Before approval | After approval |

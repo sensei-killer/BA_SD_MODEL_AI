@@ -24,7 +24,12 @@ def load_source(path):
         result = bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
     elif path.suffix.lower() == ".fbx":
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        result = bpy.ops.import_scene.fbx(filepath=str(path), use_anim=False, use_image_search=False)
+        # Match the export verifier. The legacy importer can split a single RGBA
+        # map into two nodes, multiplying the base color by opacity twice.
+        if "fbx_import" in dir(bpy.ops.wm):
+            result = bpy.ops.wm.fbx_import(filepath=str(path), use_anim=False)
+        else:
+            result = bpy.ops.import_scene.fbx(filepath=str(path), use_anim=False, use_image_search=False)
     else:
         raise ValueError("Expected a .blend or .fbx source")
     if "FINISHED" not in result:

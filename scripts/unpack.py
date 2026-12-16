@@ -165,6 +165,156 @@ def settings(args):
     return index, rows, location("root"), location("preload"), cfg, config.parent
 
 
+def family_keys(groups, names, key):
+    """Group by full display names, never by substring or a shared nickname."""
+    def base(row, lang):
+        value = unicodedata.normalize("NFKC", row.get(lang, ""))
+        return alias_token(re.sub(r"\s*\([^()]+\)\s*$", "", value))
+
+    row = names.get(key, {})
+    primary = next((lang for lang in ("en", "ja", "ko", "zh") if base(row, lang)), None)
+    if not primary:
+        return [key]
+    target = base(row, primary)
+    matches = []
+    for candidate, other in names.items():
+        if candidate not in groups or base(other, primary) != target:
+            continue
+        # Refuse an English homonym if all other shared languages disagree.
+        shared = [lang for lang in LANGUAGES if lang != primary and row.get(lang) and other.get(lang)]
+        if shared and not any(base(other, lang) == base(row, lang) for lang in shared):
+            continue
+        matches.append(candidate)
+    return sorted(matches, key=lambda k: (k != key, k))
+
+
+def read_variants(keys, groups, sources, files_only):
+    """Discover numbered bodies and independent cafe rigs as each model is read."""
+    if __package__:
+        from .full_source import ModelSource, numbered_body
+    else:
+        from full_source import ModelSource, numbered_body
+
+    for key in keys:
+        if len(groups[key]) != 1:
+            raise ValueError(f"Multiple mesh bundles match {key}. Check the index")
+        name = groups[key][0]
+        for cafe in (False, True):
+            reader = ModelSource(*sources, cafe=cafe)
+            data = reader.read(key, name, files_only=files_only)
+            outfits = reader.outfits
+            for i, body in enumerate(outfits or [None]):
+                if i:
+                    reader = ModelSource(*sources, cafe=cafe)
+                    data = reader.read(key, name, body=body, files_only=files_only)
+                folder = key + ("-cafe" if cafe else "")
+                if body:
+                    folder += "-body" + numbered_body(body).group(1)
+                yield folder, reader, data
+            if not reader.has_cafe:
+                break
+
+
+def run_family(keys, groups, names, sources, output, blender, views):
+    """Publish the complete set together. A failed export leaves no partial target."""
+    result = {"keys": keys, "variants": []}
+    if keys[0] not in names:
+        result["warning"] = "No display names for this key. Only variants inside its mesh bundle were checked"
+
+    def collect(folder):
+        for label, reader, data in read_variants(keys, groups, sources, folder is None):
+            entry = {"key": reader.key, "folder": label, "names": names.get(reader.key, {}),
+                     "cafe": reader.cafe, "body": reader.displayed, "warnings": reader.warnings}
+            if folder is None:
+                entry["files"] = [str(p) for p in reader.used]
+            else:
+                report = export_reference(reader, data, folder / label, blender, views)
+                entry.update(blend=report["blend"], fbx=report["fbx"]["file"],
+                             meshes=len(report["objects"]), bones=report["bones"])
+                if views:
+                    entry["preview"] = f"{label}/views/preview.png"
+                    entry["attachments"] = f"{label}/views/attachments/preview.png"
+            result["variants"].append(entry)
+
+    if output is None:
+        collect(None)
+    else:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=output.parent, prefix=".variants-") as tmp:
+            folder = Path(tmp) / "models"
+            folder.mkdir()
+            collect(folder)
+            if views and len(result["variants"]) > 1:
+                if __package__:
+                    from .reference_checks import comparison_sheet
+                else:
+                    from reference_checks import comparison_sheet
+                result["comparison"] = comparison_sheet(folder, result["variants"])
+            (folder / "variants.json").write_text(json.dumps(result, indent=2, ensure_ascii=False),
+                                                   encoding="utf-8")
+            if output.exists() or output.is_symlink():
+                raise FileExistsError("Output already exists")
+            folder.rename(output)
+        return {"directory": str(output), "count": len(result["variants"]), "index": "variants.json",
+                **({"comparison": result["comparison"]} if "comparison" in result else {}),
+                "warnings": ([result["warning"]] if "warning" in result else [])
+                            + [w for entry in result["variants"] for w in entry["warnings"]]}
+    return result
+
+
+def export_reference(reader, character, output, blender, views=False):
+    """Write outputs in a private staging directory and publish only after verification."""
+    key, mode = reader.key, getattr(reader, "mode", "study")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".reference-") as temp:
+        stage = Path(temp) / "reference"
+        stage.mkdir()
+        reader.save_textures(stage)
+        if mode == "character":
+            if __package__:
+                from .reference_maps import prepare_previews
+            else:
+                from reference_maps import prepare_previews
+            previews = prepare_previews(stage, character, reader.preview_settings, reader.warnings)
+            if previews:
+                reader.library["preview_maps"] = previews
+        payload = Path(temp) / "mesh.json"
+        payload.write_text(json.dumps(character, allow_nan=False), encoding="utf-8")
+        script = Path(__file__).resolve().with_name("import_reference.py")
+        command = [blender, "-b", "--factory-startup", "--disable-autoexec", "--python-exit-code",
+                   "1", "-P", str(script), "--", str(payload), str(stage)]
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                encoding="utf-8", errors="replace")
+        blend = stage / (key + ".blend")
+        if result.returncode or not blend.is_file():
+            raise ValueError("Blender reference import failed. " + result.stdout[-1400:])
+        report = {"key": key, "mode": mode, "files": [p.name for p in reader.used],
+                  "textures": character.get("images", list(reader.textures)), "warnings": reader.warnings,
+                  "objects": [item["name"] for item in character["meshes"]],
+                  "bones": len(character["bones"]), "blend": blend.name}
+        if getattr(reader, "cafe", False):
+            report["variant"] = "cafe"
+        if mode != "study":
+            report["fbx"] = read_json(stage / "fbx.json")
+            (stage / "fbx.json").unlink()
+            if not (stage / (key + ".fbx")).is_file() or not report["fbx"].get("reimported"):
+                raise ValueError("Missing verified FBX export")
+            report["library"] = "assets.json"
+            (stage / "assets.json").write_text(json.dumps(reader.library, indent=2, allow_nan=False),
+                                               encoding="utf-8")
+        if views:
+            if __package__:
+                from .reference_checks import render_and_compare
+            else:
+                from reference_checks import render_and_compare
+            report["views"] = render_and_compare(blender, stage, report)
+        (stage / "source.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        if output.exists() or output.is_symlink():
+            raise FileExistsError("Output already exists")
+        stage.rename(output)
+    return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", nargs="?", help="Name, local alias, or asset key")
@@ -179,6 +329,12 @@ def main(argv=None):
                        help="Also collect other outfits, outlines, effects, and scene assets in Blender")
     scope.add_argument("--study-only", dest="scope", action="store_const", const="study",
                        help="Extract only the core turnaround parts and their preview maps, without FBX")
+    scope.add_argument("--cafe", action="store_true",
+                       help="Select the separate cafe model and its attachments when available")
+    scope.add_argument("--all-variants", action="store_true",
+                       help="Find all outfits and separate cafe rigs for one character")
+    parser.add_argument("--views", action="store_true",
+                        help="Render clean turnarounds and compare Blender and FBX previews")
     parser.set_defaults(scope="character")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", type=Path, help="Write a new, optional TSV cross-reference")
@@ -190,8 +346,12 @@ def main(argv=None):
         parser.error("Provide a name or --table PATH")
     if args.body and not (args.out or args.files):
         parser.error("--body requires --out or --files")
-    if args.scope != "character" and not (args.out or args.files):
-        parser.error("--full and --study-only require --out or --files")
+    if (args.scope != "character" or args.cafe or args.all_variants) and not (args.out or args.files):
+        parser.error("A model selection requires --out or --files")
+    if args.all_variants and args.body:
+        parser.error("--all-variants cannot be combined with --body")
+    if args.views and (not args.out or args.scope != "character"):
+        parser.error("--views requires a character export with --out")
     if args.out and (args.out.exists() or args.out.is_symlink()):
         raise FileExistsError("Output exists. Use the existing reference or choose a new directory")
     if args.table and (args.table.exists() or args.table.is_symlink()):
@@ -206,7 +366,7 @@ def main(argv=None):
     if not groups:
         raise ValueError("No supported character mesh bundles in the index")
     aliases, names = [], {}
-    if args.table or query_key(args.name) not in groups:
+    if args.table or args.all_variants or query_key(args.name) not in groups:
         aliases, names = read_names(cfg.get("aliases", {}), config_dir)
     elif not args.out and not args.files and isinstance(cfg.get("aliases"), str):
         # Exact keys work independently of an optional local name table.
@@ -244,49 +404,26 @@ def main(argv=None):
         from character_source import CharacterSource
         from full_source import FullSource, ModelSource
 
+    sources = (index.parent, rows, root, preload, source_path)
+    if args.all_variants:
+        keys = family_keys(groups, names, key)
+        result = run_family(keys, groups, names, sources, output if args.out else None, blender, args.views)
+        print(json.dumps(result, ensure_ascii=False))
+        return
     readers = {"study": CharacterSource, "full": FullSource, "character": ModelSource}
-    reader = readers[args.scope](index.parent, rows, root, preload, source_path)
+    options = {"cafe": True} if args.cafe else {}
+    reader = readers[args.scope](*sources, **options)
     character = reader.read(key, name, body=args.body, files_only=args.files)
     if args.files:
         print(json.dumps({"key": key, "files": [str(p) for p in reader.used],
                           "warnings": reader.warnings}, ensure_ascii=False))
         return
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".reference-") as temp:
-        stage = Path(temp) / "reference"
-        stage.mkdir()
-        reader.save_textures(stage)
-        payload = Path(temp) / "mesh.json"
-        payload.write_text(json.dumps(character, allow_nan=False), encoding="utf-8")
-        script = Path(__file__).resolve().with_name("import_reference.py")
-        command = [blender, "-b", "--factory-startup", "--disable-autoexec", "--python-exit-code",
-                   "1", "-P", str(script), "--", str(payload), str(stage)]
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                encoding="utf-8", errors="replace")
-        blend = stage / (key + ".blend")
-        if result.returncode or not blend.is_file():
-            raise ValueError("Blender reference import failed. " + result.stdout[-1400:])
-        report = {"key": key, "mode": args.scope, "files": [p.name for p in reader.used],
-                  "textures": list(reader.textures), "warnings": reader.warnings,
-                  "objects": [item["name"] for item in character["meshes"]],
-                  "bones": len(character["bones"]), "blend": blend.name}
-        if args.scope != "study":
-            report["fbx"] = read_json(stage / "fbx.json")
-            (stage / "fbx.json").unlink()
-            if not (stage / (key + ".fbx")).is_file() or not report["fbx"].get("reimported"):
-                raise ValueError("Missing verified FBX export")
-            report["library"] = "assets.json"
-            (stage / "assets.json").write_text(json.dumps(reader.library, indent=2, allow_nan=False),
-                                               encoding="utf-8")
-        (stage / "source.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-        if output.exists():
-            raise FileExistsError("Output already exists")
-        stage.rename(output)
-    print(json.dumps({"key": key, "reference": str(output / blend.name),
+    report = export_reference(reader, character, output, blender, args.views)
+    print(json.dumps({"key": key, "reference": str(output / report["blend"]),
                       **({"fbx": str(output / (key + ".fbx")), "meshes": len(report["objects"])}
                          if "fbx" in report else {}),
-                      "textures": len(reader.textures), "bones": report["bones"],
+                      "textures": len(report["textures"]), "bones": report["bones"],
                       "warnings": reader.warnings}, ensure_ascii=False))
 
 

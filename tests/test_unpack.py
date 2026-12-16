@@ -22,6 +22,37 @@ MESH = {"types": {"Mesh": 1, "Animator": 1, "SkinnedMeshRenderer": 1}, "size": 4
 
 
 class LookupTests(unittest.TestCase):
+    def test_family_matches_full_names_and_only_known_keys(self):
+        groups = {key: [] for key in ("base", "winter", "namesake", "similar", "unmapped")}
+        names = {"base": {"en": "Example Name", "ja": "Sample"},
+                 "winter": {"en": "Example Name \uff08Winter\uff09", "ja": "Sample (Holiday)"},
+                 "namesake": {"en": "Example Name (Late)", "ja": "Another"},
+                 "similar": {"en": "Example Names (Rain)"},
+                 "missing": {"en": "Example Name (Summer)"}}
+        self.assertEqual(unpack.family_keys(groups, names, "base"), ["base", "winter"])
+        self.assertEqual(unpack.family_keys(groups, names, "winter"), ["winter", "base"])
+        self.assertEqual(unpack.family_keys(groups, names, "unmapped"), ["unmapped"])
+
+    def test_family_expands_each_rig_once_and_uses_the_first_numbered_body(self):
+        calls = []
+
+        def read(reader, key, name, *, body=None, files_only):
+            reader.key, reader.has_cafe = key, True
+            reader.outfits = [] if reader.cafe else ["Test_Body01", "Test_Body02_Mesh"]
+            reader.displayed = body or next(iter(reader.outfits), None)
+            calls.append((reader.cafe, body, files_only))
+            return {}
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "bundle_files.json").write_text("{}", encoding="utf-8")
+            with patch.object(ModelSource, "read", autospec=True, side_effect=read):
+                result = unpack.run_family(["test"], {"test": ["demo.bundle"]}, {},
+                                           (root, {}, root, None, None), None, None, False)
+        self.assertEqual([v["folder"] for v in result["variants"]], ["test-body01", "test-body02", "test-cafe"])
+        self.assertIn("warning", result)
+        self.assertEqual(calls, [(False, None, True), (False, "Test_Body02_Mesh", True), (True, None, True)])
+
     def test_ignores_other_namespaces_and_non_character_assets(self):
         rows = {bundle(k): MESH for k in ("sample_original", "ch0100", "ch0100_cutin",
                                           "ch0100_scenario_01", "np0123", "sm0123", "npc_sample")}
@@ -180,19 +211,42 @@ class LocalIndexTests(unittest.TestCase):
 
     def test_export_modes_are_explicit_and_apply_to_file_lists(self):
         (self.index / "bundle_files.json").write_text("{}", encoding="utf-8")
-        for flags, reader in (([], ModelSource), (["--full"], FullSource), (["--study-only"], CharacterSource)):
+        for flags, reader in (([], ModelSource), (["--cafe"], ModelSource), (["--full"], FullSource),
+                              (["--study-only"], CharacterSource)):
             with self.subTest(flags=flags), patch.object(reader, "read", autospec=True) as read:
                 self.invoke("Demo", *flags, "--files", "--body", "Sample_Body02")
                 self.assertIs(type(read.call_args.args[0]), reader)
+                self.assertEqual(getattr(read.call_args.args[0], "cafe", False), "--cafe" in flags)
                 self.assertEqual(read.call_args.kwargs, {"body": "Sample_Body02", "files_only": True})
-        for flags in [["--full"], ["--study-only"], ["--full", "--study-only", "--files"]]:
+        for flags in [["--full"], ["--study-only"], ["--cafe"], ["--all-variants"], ["--views", "--files"],
+                      ["--cafe", "--full", "--files"], ["--all-variants", "--body", "Test_Body01", "--files"],
+                      ["--all-variants", "--cafe", "--files"], ["--full", "--study-only", "--files"]]:
             with self.subTest(flags=flags), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.invoke("Demo", *flags)
+
+    def test_failure_in_a_later_variant_never_publishes_a_partial_set(self):
+        destination = self.home / "batch"
+        reader = NS(key="test", displayed=None, cafe=False, warnings=[])
+        planned = [("first", reader, {}), ("next", reader, {})]
+
+        def export(_, data, folder, blender, views):
+            folder.mkdir()
+            if folder.name == "next":
+                raise ValueError("Second failed")
+            return {"blend": "a.blend", "fbx": {"file": "a.fbx"}, "bones": 1, "objects": ["body"]}
+
+        with patch.object(unpack, "read_variants", return_value=planned), \
+                patch.object(unpack, "export_reference", side_effect=export):
+            with self.assertRaisesRegex(ValueError, "Second failed"):
+                unpack.run_family(["test"], {}, {}, (), destination, "blender", False)
+        self.assertFalse(destination.exists())
+        self.assertFalse(list(self.home.glob(".variants-*")))
 
     def test_failed_blender_import_leaves_no_partial_output(self):
         destination = self.home / "out"
         (self.index / "bundle_files.json").write_text("{}", encoding="utf-8")
-        with patch.object(ModelSource, "read", return_value={"meshes": [], "bones": {}}), \
+        with patch.object(ModelSource, "key", "sample_original", create=True), \
+                patch.object(ModelSource, "read", return_value={"meshes": [], "bones": {}}), \
                 patch("scripts.unpack.shutil.which", return_value="blender"), \
                 patch("scripts.unpack.subprocess.run", return_value=NS(returncode=1, stdout="failed")):
             with self.assertRaisesRegex(ValueError, "Blender reference import failed"):

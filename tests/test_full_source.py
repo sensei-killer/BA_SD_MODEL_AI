@@ -12,7 +12,7 @@ from PIL import Image
 
 from scripts.character_source import skin_weights
 from scripts.full_source import (FullSource, ModelSource, bc6h_dds, container_scope, displayed_outfit,
-                                 model_path, references, source_scope, unique_name)
+                                 core_part, model_branch, model_path, references, source_scope, unique_name)
 
 
 class LibraryTests(unittest.TestCase):
@@ -48,6 +48,16 @@ class LibraryTests(unittest.TestCase):
             info.preloadIndex, info.preloadSize = start, size
             with self.assertRaisesRegex(ValueError, "preload range"):
                 list(references(bundle, info))
+
+    def test_cafe_is_an_independent_rig_with_a_shared_halo(self):
+        for cafe in (True, False):
+            self.assertEqual(model_branch("sample", "Model/Sample_CafeOnly_Mesh.fbx", cafe), cafe)
+            self.assertEqual(model_branch("sample", "Model/Sample_Mesh.fbx", cafe), not cafe)
+            self.assertTrue(model_branch("sample", "Model/Sample_Halo.fbx", cafe))
+        for name in ("Sample_Cafe_Body_Mesh", "Sample_Body_Mesh", "Sample_Halo", "Sample_Body01_Mesh"):
+            self.assertTrue(core_part("sample", name))
+        for name in ("Other_Halo", "Sample_Halo_Attachment", "Sample_Body_Mesh_Outline"):
+            self.assertFalse(core_part("sample", name))
 
     def test_only_single_index_vertices_have_implicit_weights(self):
         self.assertEqual(skin_weights([(1,), (0,)], None, 2), [(1,), (1,)])
@@ -149,6 +159,68 @@ class CharacterExportTests(unittest.TestCase):
         else:
             renderer = self.add("SkinnedMeshRenderer", m_Mesh=mesh, m_Bones=[], **fields)
         self.pointers.append(renderer)
+
+    def test_base_garment_requires_an_outline_copy_and_a_body_joint(self):
+        image = self.add("Texture2D", m_Name="Shared", m_Width=8, m_Height=8, m_TextureFormat=4)
+        slot = NS(m_Texture=image, m_Scale=NS(x=1, y=1), m_Offset=NS(x=0, y=0))
+        mat = self.add("Material", m_Name="Fabric", m_SavedProperties=NS(m_TexEnvs=[("_MainTex", slot)]))
+        self.part("Sample_Body_Mesh", mat)
+        self.part("Sample_Coat_Outline", mat)
+        self.part("Sample_Backdrop_Outline", self.missing)
+        self.part("Sample_Shoes_Outline", self.missing)
+        self.part("Sample_Halo", mat, mesh_name="Legacy_Halo", rigid=True)
+        self.part("Sample_Cafe_Body_Mesh", self.missing)
+        body, coat, backdrop = [self.asset.objects[p.m_PathID].read() for p in self.pointers[:3]]
+        body.m_Bones = coat.m_Bones = [self.add("Transform")]
+        backdrop.m_Bones = [self.add("Transform")]
+        root = "Assets/_MX/Characters/Sample/Model/"
+
+        def entry(start, size):
+            return NS(asset=NS(m_FileID=0, m_PathID=0), preloadIndex=start, preloadSize=size)
+
+        self.add("AssetBundle", m_Container=[(root + "Sample_Mesh.fbx", entry(0, 4)),
+                                             (root + "Sample_Halo.fbx", entry(4, 1)),
+                                             (root + "Sample_CafeOnly_Mesh.fbx", entry(5, 1)),
+                                             (root + "OL_Sample_Coat_Outline.mesh", entry(0, 0)),
+                                             (root + "OL_Sample_Backdrop_Outline.mesh", entry(0, 0))],
+                 m_PreloadTable=self.pointers)
+        with patch.object(self.source, "load", return_value=[self.asset]), patch.object(self.source, "bone"):
+            self.source.read("sample", "sample.bundle", files_only=True)
+        self.assertTrue(self.source.has_cafe)
+        selected = {m["name"]: m["group"] for m in self.source.library["meshes"]}
+        self.assertEqual(selected, {"Sample_Body_Mesh": "Character", "Sample_Coat": "Character",
+                                    "Legacy_Halo": "Character"})
+        self.assertFalse(self.source.warnings)
+
+    def test_no_silent_fallback_to_default_if_cafe_model_is_missing(self):
+        self.source.cafe = True
+        with patch.object(self.source, "load", return_value=[self.asset]):
+            with self.assertRaisesRegex(ValueError, "No separate cafe"):
+                self.source.read("sample", "sample.bundle", files_only=True)
+
+    def test_only_a_unique_matching_prefab_can_replace_an_attachment_placeholder(self):
+        self.source.key = "sample"
+        placeholder = self.add("Material", m_Name="03 - Default")
+        actual = self.add("Material", m_Name="Cloth")
+        source = self.add("Mesh", m_Name="Satchel", m_SubMeshes=[1], m_BindPose=[])
+        base = self.asset.objects[source.m_PathID].read()
+        duplicate = self.add("Mesh", m_Name="OL_Satchel", m_SubMeshes=[1], m_BindPose=[])
+        obj = self.add("GameObject")
+        ptr = self.add("SkinnedMeshRenderer", m_Materials=[actual], m_GameObject=obj, m_Mesh=duplicate)
+        renderer = self.asset.objects[ptr.m_PathID].read()
+        info = {"type": "SkinnedMeshRenderer", "path": "Sample_Mesh/Group/Satchel"}
+        key = ("group/satchel", "SkinnedMeshRenderer")
+        self.source.prefab_slots = {key: [renderer, renderer]}
+        self.assertEqual(self.source.attachment_slots(info, [placeholder], base), [placeholder])
+        self.assertIn("Sample_Mesh/Group/Satchel", self.source.warnings.pop())
+        self.source.prefab_slots = {key: [renderer]}
+        self.assertEqual(self.source.attachment_slots(info, [actual], base), [actual])
+        self.assertNotIn("material_source", info)
+        renderer.m_Mesh = self.add("Mesh", m_Name="Unrelated", m_SubMeshes=[1], m_BindPose=[])
+        self.assertEqual(self.source.attachment_slots(info, [placeholder], base), [placeholder])
+        renderer.m_Mesh = duplicate
+        self.assertEqual(self.source.attachment_slots(info, [placeholder], base), [actual])
+        self.assertEqual(info["material_source"]["replaced"], "03 - Default")
 
     def test_only_selected_parts_resolve_materials_and_dependencies(self):
         image = self.add("Texture2D", m_Name="Shared", m_Width=8, m_Height=8, m_TextureFormat=4)

@@ -56,6 +56,7 @@ To run without a configuration, pass `--index` with a file or directory. Add `--
 | Get one mesh filename as JSON | `python scripts/unpack.py sample_winter` |
 | List the selected source paths without creating files | `python scripts/unpack.py ch0123 --files` |
 | Select a numbered outfit from the reported options | `python scripts/unpack.py ch0123 --body CH0123_Body02 --out work/example/study/alternate` |
+| Export a separate cafe rig when present | `python scripts/unpack.py ch0123 --cafe --out work/example/study/cafe` |
 | Export an optional cross-reference for people to read | `python scripts/unpack.py --table local/characters.tsv` |
 
 Use an exact asset key, a numeric shortcut such as `123` for `ch0123`, or a local name. For multilingual lookup, set `aliases` to the relative path of a private UTF-8 TSV. Give each row an `asset_key` and any of these columns.
@@ -70,6 +71,20 @@ Plain lookup returns available display names in `names`, even for an exact key. 
 
 The lookup filters character dependency bundles by mesh, skinned renderer, and animator counts. Ambiguous names list candidates. Resolve the choice from available evidence. If a selected file is missing or its size changed, check the file and its index. The tool never rebuilds the index.
 
+### Multiple versions
+
+When the brief calls for every version of one character, go directly to the batch command. Omit `--views` if only the editable models and maps are needed.
+
+```sh
+python scripts/unpack.py "Sample Name" --all-variants --views --out work/example/study/models
+```
+
+The tool matches full names in the private table after removing a trailing parenthesized costume. It prefers English when present and checks shared translations to avoid merging unrelated names. Without display names, the scan covers only the resolved key and reports that limit. A shared nickname alone cannot merge characters. Each key is checked for numbered bodies and a separate cafe rig. The main and cafe rigs share a halo when appropriate and keep their own attachments.
+
+The new output contains `variants.json` and one directory per model. Read the short index first. A key may have several folder names such as `sample`, `sample-cafe`, or `sample-body02`. Keep those folders separate because two variants can use the same filenames. Use `--all-variants --files` to list inputs without Blender. For just one cafe model, use `--cafe`. A missing cafe rig produces an error. The tool never substitutes the main rig.
+
+With `--views`, a batch of two or more models also includes `comparison.png`. The front views share a scale and baseline. Use that image to choose references before opening individual projects.
+
 ### Character export
 
 Use `--out` for a character reference. It keeps one outfit, the halo, carried items, equipment, and accessories attached to the model. The tool starts with mesh renderers in the selected character's model files, checks each hierarchy and mesh name, then follows the selected material slots. It skips alternate bodies, outline meshes, effects, and cutscene sets before collecting their maps. The default Blender file contains no hidden library of extras.
@@ -78,11 +93,19 @@ Use `--out` for a character reference. It keeps one outfit, the halo, carried it
 | --- | --- |
 | `<key>.blend` | Editable character, rig, and attachments with packed textures. The tool reopens the file and checks that all exported meshes are visible, all materials belong to meshes, and all images belong to materials. |
 | `<key>.fbx` | Displayed character and attachments, skinning, skeleton, UVs, and embedded base images. Blender reimports a separate copy in a clean scene before the tool publishes the output folder. |
-| `textures/Character/` | PNGs for the selected materials, including masks and other maps that the FBX may omit. |
+| `textures/Character/` | Original decoded PNGs, including masks and other maps that the FBX may omit. |
+| `textures/Preview/` | Optional static display maps. The Blender file packs both the source maps and the display maps. |
+| `views/` | With `--views`, clean flat and shaded sheets, their six individual views, and a separate preview with attachments under `attachments/`. |
 | `assets.json` | Mesh and material IDs, texture slots, UV scale and offset, renderer placements, and the displayed outfit. |
 | `source.json` | Export mode, input bundles, output inventory, FBX check, and warnings. |
 
 To select a numbered outfit, pass `--body` with its exact mesh name. The default and full modes use the first numbered body in name order if unspecified. Check the preview against the brief. Unnumbered parts are shared.
+
+The character export checks the renderer name as well as the mesh name for reused parts. A garment with a misleading outline suffix needs both a separate outline copy and a joint shared with the character. A placeholder on a single-slot attachment can take its material from a unique renderer with the same relative path and type in the matching prefab. The tool records that substitution in `assets.json`.
+
+For supported opaque glow materials, the display copy preserves RGB and sets opacity to full. Other materials can still use the original alpha. A blank mouth patch can use the selected atlas tile when its UVs are isolated and the nearby face samples agree. The source texture slots stay intact. Check `preview_maps` for the inputs, tile, and sampled color. These are static previews. Keep the originals for shader work.
+
+The default export checks the reimported FBX against the source triangles, material assignments, UVs, bone parents, weights, image contents, and texture connections. Add `--views` to render 3072 x 1728 turnarounds and compare the visible attachments in all three directions using a relocated FBX. The comparison measures opacity and visible base color. A warning identifies the view if more than 0.5% of visible pixels differ by over 12 levels on an 8-bit channel. See `views.fbx_comparison` and `warnings` in `source.json`. Review the affected material or view first.
 
 For a default or full Blender export, `study` renders the visible `Character` group, including the halo. Use `--include "*"` to include visible attachments. Rendering leaves the source unchanged. FBX files follow the ordinary visible-mesh rules.
 

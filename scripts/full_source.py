@@ -27,6 +27,31 @@ def model_path(key, path):
     return path.startswith(prefix) and path.endswith(".fbx") and not EXTRA.search(path[len(prefix):])
 
 
+def core_part(key, name):
+    """Recognize the renderer label even if the source mesh uses an older asset key."""
+    return bool(re.fullmatch(re.escape(key) + r"_(?:cafe_)?(?:body\d*|head|hair|face|halo)(?:_mesh)?",
+                             name, re.I))
+
+
+def numbered_body(name):
+    return re.search(r"_body(\d+)(?:_mesh)?$", name, re.I)
+
+
+def model_branch(key, path, cafe):
+    """A separate cafe rig shares the main halo but owns its own body and props."""
+    stem = Path(path.replace("\\", "/")).stem.casefold()
+    if cafe:
+        return stem in (key + "_cafeonly_mesh", key + "_cafeonly_halo", key + "_halo")
+    return not stem.startswith(key + "_cafeonly_")
+
+
+def wearable_label(path, paired):
+    """Ignore a misleading suffix only on base objects with their own separate outline."""
+    if path.rsplit("/", 1)[-1].casefold() in paired:
+        return path[:-len("_Outline")]
+    return path
+
+
 def source_scope(key, filename):
     """Match an exact key, including any variant suffix, in known bundle families."""
     families = (("assets-_mx-characters-", "-_mxdependency-", "Character"),
@@ -355,21 +380,25 @@ class FullSource(CharacterSource):
             role = self.role(ident)
             if mesh.m_Name.casefold().startswith("ol_"):
                 role = "Outlines"
+            elif (self.mode == "full" and role == "Character" and info and
+                  info["path"].split("/")[0].casefold() == self.key + "_cafeonly_mesh"):
+                role = "Other outfits"
             elif role == "Character" and info and (
                     "cutin" in info["path"].casefold() or info["path"].casefold().startswith(
                         (self.key + "_ex_", self.key + "_skill_"))):
                 role = "Effects"
             elif role == "Prefabs":
                 role = "Attachments"
-            elif role == "Character" and not re.fullmatch(
-                    re.escape(self.key) + r"_(?:body\d*|head|hair|face|halo)", mesh.m_Name, re.I):
+            elif role == "Character" and not (core_part(self.key, mesh.m_Name) or
+                                               (info and core_part(self.key, info["path"].split("/")[-1]))):
                 role = "Attachments"
             if info and info["role"] == "Character" and hasattr(renderer, "m_Bones"):
                 base_skins.setdefault(tuple(mesh.m_BoneNameHashes), []).append((info, renderer))
             candidates.append((ident, mesh, role, info, renderer, mats))
 
         outfits = sorted(m.m_Name for _, m, role, *_ in candidates
-                         if role == "Character" and re.search(r"_body\d+$", m.m_Name, re.I))
+                         if role == "Character" and numbered_body(m.m_Name))
+        self.outfits = outfits
         self.displayed = displayed_outfit(outfits, body)
         for ident, mesh, role, info, renderer, mats in candidates:
             if mesh.m_Name in outfits and mesh.m_Name != self.displayed:
@@ -386,7 +415,8 @@ class FullSource(CharacterSource):
     def build_meshes(self, files_only, body):
         parts, catalog = [], []
         for ident, mesh, role, info, renderer, mats, transform in self.selected_meshes(body):
-            name = unique_name(mesh.m_Name or "Mesh", self.mesh_names)
+            label = (info or {}).get("display_name", mesh.m_Name)
+            name = unique_name(label or "Mesh", self.mesh_names)
             # Keep unassigned slots without shifting the following submesh indices.
             count = len(mesh.m_SubMeshes)
             mats = (mats + [mats[-1] if mats else None] * count)[:count]
@@ -449,6 +479,20 @@ class ModelSource(FullSource):
 
     mode = "character"
 
+    def __init__(self, *args, cafe=False):
+        super().__init__(*args)
+        self.cafe = cafe
+        self.paired = set()
+        self.has_cafe = False
+        self.prefab_slots = None
+        self.preview_settings = {}
+
+    def library_material(self, mat, role):
+        info = super().library_material(mat, role)
+        values = dict(getattr(mat.m_SavedProperties, "m_Floats", ()) or ())
+        self.preview_settings[info["name"]] = values
+        return info
+
     def collect_sources(self, name):
         # A model file can share a bundle with effects. Even a model's own preload
         # table can point to unrelated materials. Start with local renderers only.
@@ -457,7 +501,14 @@ class ModelSource(FullSource):
             if not bundle:
                 continue
             for path, entry in bundle.m_Container:
+                path = path.replace("\\", "/")
+                if path.casefold().startswith(f"assets/_mx/characters/{self.key}/model/ol_") and (
+                        path.casefold().endswith("_outline.mesh")):
+                    self.paired.add(Path(path).stem[3:].casefold())
                 if not model_path(self.key, path):
+                    continue
+                self.has_cafe |= Path(path).stem.casefold() == self.key + "_cafeonly_mesh"
+                if not model_branch(self.key, path, self.cafe):
                     continue
                 for ptr in references(bundle, entry):
                     if ptr.m_FileID or not ptr.m_PathID:
@@ -465,17 +516,19 @@ class ModelSource(FullSource):
                     record = asset.objects.get(ptr.m_PathID)
                     if record and record.type.name in ("SkinnedMeshRenderer", "MeshRenderer"):
                         self.collect(record, "Character", path)
+        if self.cafe and not self.has_cafe:
+            raise ValueError(f"No separate cafe model for {self.key}")
         for kind in ("MeshRenderer", "SkinnedMeshRenderer"):
             for ref, record in self.items[kind].items():
                 component = self.decode(record)
                 obj, info = self.renderer_info(component, "Character")
-                if EXTRA.search(info["path"]):
+                if EXTRA.search(wearable_label(info["path"], self.paired)):
                     continue
                 mesh_record = self.linked(self.renderer_mesh(obj, component), "Mesh")
                 if not mesh_record:
                     continue
                 mesh = self.decode(mesh_record)
-                if EXTRA.search(mesh.m_Name):
+                if EXTRA.search(wearable_label(mesh.m_Name, self.paired)):
                     continue
                 self.collect(mesh_record, "Character")
                 ident = object_id(mesh)
@@ -486,9 +539,106 @@ class ModelSource(FullSource):
             raise ValueError(f"No supported model renderers for {self.key}. Check the model paths")
 
     def selected_meshes(self, body):
-        for ident, mesh, role, info, renderer, _, transform in super().selected_meshes(body):
+        selected = list(super().selected_meshes(body))
+        if self.cafe and not any(role == "Character" and getattr(renderer, "m_Bones", None)
+                                 and info["path"].split("/")[0].casefold() == self.key + "_cafeonly_mesh"
+                                 for _, _, role, info, renderer, _, _ in selected):
+            raise ValueError(f"No separate skinned cafe body for {self.key}")
+        # A real garment can end in "_Outline". Require a separate outline mesh
+        # and a joint shared with the selected body. Standalone stage rigs fail this check.
+        def joints_of(renderer):
+            for ptr in getattr(renderer, "m_Bones", ()) or ():
+                if ptr.m_PathID:
+                    yield object_id(self.dereference(ptr, "Transform"))
+
+        joints = {joint for _, _, role, _, renderer, _, _ in selected
+                  if self.paired and role == "Character" for joint in joints_of(renderer)}
+        for ident, mesh, role, info, renderer, _, transform in selected:
             if role not in ("Character", "Attachments"):
                 continue
+            if mesh.m_Name.casefold() in self.paired:
+                if not any(joint in joints for joint in joints_of(renderer)):
+                    continue
+                role = "Character"
+                info["display_name"] = wearable_label(mesh.m_Name, self.paired)
             # Resolve only the chosen instance, outfit, and actual submesh slots.
-            mats = self.renderer_materials(info, renderer.m_Materials[:len(mesh.m_SubMeshes)])
+            slots = renderer.m_Materials[:len(mesh.m_SubMeshes)]
+            if role == "Attachments":
+                slots = self.attachment_slots(info, slots, mesh)
+            mats = self.renderer_materials(info, slots)
+            if not mats or any(m is None or "base" not in m["maps"] for m in mats):
+                self.warnings.append(f"{info['path']}: missing material or base map. Check source slots")
             yield ident, mesh, role, info, renderer, mats, transform
+
+    def attachment_slots(self, info, slots, mesh):
+        """Replace a placeholder only with the exact same renderer's prefab material."""
+        if len(slots) != 1 or len(mesh.m_SubMeshes) != 1 or not slots[0].m_PathID:
+            return slots
+        record = self.linked(slots[0], "Material")
+        if not record:
+            return slots
+        original = self.decode(record)
+        if not re.search(r"(?:_white|^(?:\d+\s*-\s*)?default)$", original.m_Name, re.I):
+            return slots
+        root = self.key + ("_cafeonly" if self.cafe else "")
+        model, _, part = info["path"].casefold().partition("/")
+        if model != root + "_mesh" or not part:
+            return slots
+        if self.prefab_slots is None:
+            self.prefab_slots = self.read_prefab_slots(root)
+        matches = self.prefab_slots.get((part, info["type"]), [])
+        if len(matches) == 1:
+            renderer = matches[0]
+            if (len(renderer.m_Materials) == 1 and renderer.m_Materials[0].m_PathID
+                    and self.matches_prefab_mesh(mesh, renderer)):
+                replacement = self.linked(renderer.m_Materials[0], "Material")
+                if replacement and object_id(self.decode(replacement)) != object_id(original):
+                    info["material_source"] = {"prefab_renderer": identity(renderer),
+                                               "replaced": original.m_Name, "source": identity(original)}
+                    return renderer.m_Materials
+        self.warnings.append(f"{info['path']}: kept {original.m_Name}. No unique prefab replacement")
+        return slots
+
+    def matches_prefab_mesh(self, mesh, renderer):
+        """A prefab may assign the same geometry or its outline counterpart."""
+        obj = self.dereference(renderer.m_GameObject, "GameObject")
+        ptr = self.renderer_mesh(obj, renderer)
+        if not ptr.m_PathID:
+            return False
+        other = self.dereference(ptr, "Mesh")
+        return (object_id(other) == object_id(mesh) or
+                (object_id(other)[0] == object_id(mesh)[0]
+                 and other.m_Name.casefold() == "ol_" + mesh.m_Name.casefold()
+                 and len(other.m_SubMeshes) == 1 and len(other.m_BindPose) == len(mesh.m_BindPose)))
+
+    def read_prefab_slots(self, root):
+        """Read renderer assignments from one prefab without following its effects or meshes."""
+        result = defaultdict(list)
+        target = f"assets/_mx/addressableasset/character/{self.key}/{root}.prefab"
+        seen = set()
+        for name, row in self.rows.items():
+            if source_scope(self.key, name) != "Prefabs" or not any(
+                    row.get("types", {}).get(t) for t in ("MeshRenderer", "SkinnedMeshRenderer")):
+                continue
+            for asset in self.load(self.root, name):
+                bundle = self.bundle(asset)
+                if not bundle:
+                    continue
+                for path, entry in bundle.m_Container:
+                    if path.replace("\\", "/").casefold() != target:
+                        continue
+                    for ptr in references(bundle, entry):
+                        if ptr.m_FileID or not ptr.m_PathID:
+                            continue
+                        record = asset.objects.get(ptr.m_PathID)
+                        if not record or record.type.name not in ("MeshRenderer", "SkinnedMeshRenderer"):
+                            continue
+                        renderer = self.decode(record)
+                        if object_id(renderer) in seen:
+                            continue
+                        seen.add(object_id(renderer))
+                        _, info = self.renderer_info(renderer, "Prefabs")
+                        owner, _, part = info["path"].casefold().partition("/")
+                        if owner == root and part:
+                            result[part, info["type"]].append(renderer)
+        return result

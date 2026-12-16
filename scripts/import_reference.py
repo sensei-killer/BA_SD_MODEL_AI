@@ -97,7 +97,8 @@ def material(info, folder, cache):
                 tree.links.new(coords.outputs["UV"], mapping.inputs["Vector"])
                 tree.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
             tree.links.new(node.outputs["Color"], shader.inputs["Base Color"])
-            tree.links.new(node.outputs["Alpha"], shader.inputs["Alpha"])
+            if node.image.depth not in (8, 24, 48, 96):
+                tree.links.new(node.outputs["Alpha"], shader.inputs["Alpha"])
             tree.nodes.active = node
         elif role in ("_MaskTex", "_HairSpecTex"):
             node.image.colorspace_settings.name = "Non-Color"
@@ -224,6 +225,56 @@ def check_character(data):
         raise ValueError("Unassigned character textures")
 
 
+def check_fbx_material(info, folder):
+    """Check actual node assignments. A file can embed the right image and use RGB as opacity."""
+    expected = Path(info["maps"]["base"]).name
+    material = bpy.data.materials.get(info["name"])
+    nodes = material.node_tree.nodes if material and material.node_tree else ()
+    shader = next((n for n in nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if not shader:
+        raise ValueError(f"FBX shader missing: {info['name']}")
+    for channel, socket in (("Base Color", "Color"), ("Alpha", "Alpha")):
+        value = shader.inputs[channel]
+        if channel == "Alpha" and not value.links and value.default_value == 1:
+            continue
+        link = value.links[0] if value.links else None
+        if not link or link.from_node.type != "TEX_IMAGE" or link.from_socket.name != socket:
+            raise ValueError(f"FBX {channel} assignment changed: {info['name']}")
+        image = link.from_node.image
+        if not image or Path(image.filepath).name != expected or min(image.size) == 0:
+            raise ValueError(f"FBX {channel} texture changed: {info['name']}")
+        if channel == "Base Color" and (not image.packed_file or
+                bytes(image.packed_file.data) != (folder / info["maps"]["base"]).read_bytes()):
+            raise ValueError(f"FBX embedded image changed: {info['name']}")
+
+
+def check_fbx_mesh(part, obj, flip):
+    """Compare each triangle, slot, UV corner, and nonzero skin influence to its source."""
+    mesh = obj.data
+    for slot, original in zip(mesh.materials, part["materials"], strict=True):
+        if original and (not slot or slot.name != original["name"]):
+            raise ValueError(f"FBX material changed: {obj.name}, expected {original['name']}")
+    expected = [(slot, tuple(reversed(face) if flip else face))
+                for slot, group in enumerate(part["triangles"]) for face in group]
+    if len(expected) != len(mesh.polygons):
+        raise ValueError(f"FBX face count changed: {obj.name}")
+    for poly, (slot, face) in zip(mesh.polygons, expected):
+        if tuple(poly.vertices) != face or poly.material_index != slot:
+            raise ValueError(f"FBX topology or material assignment changed: {obj.name}, face {poly.index}")
+    for layer, values in zip(mesh.uv_layers, part["uv"].values(), strict=True):
+        for loop in mesh.loops:
+            if (layer.data[loop.index].uv - Vector(values[loop.vertex_index][:2])).length > 0.0001:
+                raise ValueError(f"FBX {layer.name} changed: {obj.name}, corner {loop.index}")
+    if not part["bones"]:
+        return
+    groups = [g.name for g in obj.vertex_groups]
+    for v, ids, weights in zip(mesh.vertices, part["indices"], part["weights"], strict=True):
+        assigned = {groups[g.group]: g.weight for g in v.groups if g.weight > 0}
+        target = {part["bones"][i]: w for i, w in zip(ids, weights) if w > 0}
+        if any(abs(assigned.get(k, 0) - target.get(k, 0)) > 0.0001 for k in assigned.keys() | target.keys()):
+            raise ValueError(f"FBX weights changed: {obj.name}, vertex {v.index}")
+
+
 def export_character(data, folder):
     """Keep the FBX focused on the rig and the displayed outfit. Verify a relocated copy."""
     path = folder / (data["key"] + ".fbx")
@@ -249,6 +300,9 @@ def export_character(data, folder):
             raise ValueError(f"FBX objects changed: {sorted(actual)}")
         if set(rigs[0].data.bones.keys()) != set(data["bones"]):
             raise ValueError("FBX skeleton changed")
+        for bone in rigs[0].data.bones:
+            if (bone.parent.name if bone.parent else None) != data["bones"][bone.name]["parent"]:
+                raise ValueError(f"FBX bone parent changed: {bone.name}")
         for name, part in parts.items():
             obj = actual[name]
             mesh = obj.data
@@ -262,6 +316,8 @@ def export_character(data, folder):
                                   any(not v.groups for v in mesh.vertices)):
                 raise ValueError(f"FBX skin binding changed: {name}")
             transform = world(part["transform"])
+            if data["mode"] == "character":
+                check_fbx_mesh(part, obj, transform.to_3x3().determinant() < 0)
             for v, point in zip(mesh.vertices, part["vertices"], strict=True):
                 if (obj.matrix_world @ v.co - transform @ Vector(point[:3])).length > 0.0001:
                     raise ValueError(f"FBX vertex position changed on {name} at {v.index}")
@@ -271,6 +327,10 @@ def export_character(data, folder):
                    if img.source == "FILE" and min(img.size) > 0}
         if expected - present:
             raise ValueError(f"Missing FBX base images: {sorted(expected - present)}")
+        if data["mode"] == "character":
+            for info in data["materials"]:
+                if info["maps"].get("base"):
+                    check_fbx_material(info, folder)
         return {"file": path.name, "meshes": list(parts), "bones": len(data["bones"]),
                 "base_images": sorted(expected), "reimported": True}
 
