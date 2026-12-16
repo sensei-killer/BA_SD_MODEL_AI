@@ -13,6 +13,7 @@ import unicodedata
 
 
 CONFIG = Path(__file__).resolve().parents[2] / "shared" / "unpack.json"
+LANGUAGES = ("zh", "en", "ja", "ko")
 CHARACTER = re.compile(r"^assets-_mx-characters-([a-z0-9_]+)-_mxdependency-(.+)\.bundle$", re.I)
 EXCLUDED = re.compile(r"^(?:np|sm)\d|(?:^|_)(?:cutin|scenario|carrier\d*|npc|fx|spine|ui)(?:_|$)", re.I)
 
@@ -27,18 +28,36 @@ def normalize(value):
     return re.sub(r"[\s_()-]+", "_", text).strip("_")
 
 
-def read_aliases(value, folder):
-    """Only the first two columns matter. Always get current filenames from the index."""
+def alias_token(value):
+    """Allow name spacing and costume punctuation to vary without changing asset keys."""
+    return normalize(value).replace("_", "")
+
+
+def read_names(value, folder):
+    """Read private display names and aliases. Never take bundle paths from this file."""
     if isinstance(value, dict):
-        return list(value.items())
+        return list(value.items()), {}
     if not isinstance(value, str):
         raise ValueError("Use a name-to-key object or a TSV path for aliases")
+    aliases, names = [], {}
     with (folder / value).open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, delimiter="\t")
-        if not {"asset_key", "aliases"}.issubset(reader.fieldnames or []):
-            raise ValueError("Expected asset_key and aliases columns in the local table")
-        return [(alias.strip(), row["asset_key"]) for row in reader
-                for alias in (row["aliases"] or "").split(" / ") if alias.strip()]
+        fields = set(reader.fieldnames or [])
+        if "asset_key" not in fields or not fields.intersection(("aliases", *LANGUAGES)):
+            raise ValueError("Expected asset_key and aliases or language columns in the local table")
+        for row in reader:
+            key = normalize(row["asset_key"] or "")
+            if not key:
+                raise ValueError(f"Missing asset key on line {reader.line_num}")
+            for lang in LANGUAGES:
+                label = (row.get(lang) or "").strip()
+                if label:
+                    if names.setdefault(key, {}).setdefault(lang, label) != label:
+                        raise ValueError(f"Conflicting {lang} names for {key}")
+                    aliases.append((label, key))
+            aliases.extend((alias.strip(), key) for alias in (row.get("aliases") or "").split(" / ")
+                           if alias.strip())
+    return aliases, names
 
 
 def index_characters(rows):
@@ -65,13 +84,14 @@ def query_key(query):
     return term
 
 
-def resolve(groups, query, aliases=()):
+def resolve(groups, query, aliases=(), names=None):
     term = query_key(query)
     if not term:
         raise ValueError("Enter a character name, variant, or exact asset key")
     if term in groups:
         return term
-    candidates = sorted({normalize(key) for name, key in aliases if normalize(name) == term})
+    token = alias_token(query)
+    candidates = sorted({normalize(key) for name, key in aliases if alias_token(name) == token})
     if not candidates:
         candidates = [k for k in groups if k.startswith(term + "_")]
     if len(candidates) == 1:
@@ -83,24 +103,30 @@ def resolve(groups, query, aliases=()):
         raise ValueError("No matching character mesh. Supply an exact key or a verified local alias")
     labels = {}
     for alias, key in aliases:
-        if normalize(alias) != term:
+        if alias_token(alias) != token:
             labels.setdefault(normalize(key), alias)
+    for key in candidates:
+        if names and key in names:
+            labels[key] = " / ".join(names[key].values())
     options = [f"{key} ({labels[key]})" if key in labels else key for key in candidates]
     raise ValueError("Choose a variant: " + ", ".join(options))
 
 
-def write_table(groups, aliases, path):
+def write_table(groups, aliases, path, names=None):
+    names = names or {}
     labels = {}
     for alias, key in aliases:
-        labels.setdefault(normalize(key), {})[alias] = None
+        key = normalize(key)
+        if alias not in names.get(key, {}).values():
+            labels.setdefault(key, {})[alias] = None
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8-sig", newline="") as stream:
         table = csv.writer(stream, delimiter="\t", lineterminator="\n")
-        table.writerow(["asset_key", "aliases", "mesh_bundle"])
+        table.writerow(["asset_key", *LANGUAGES, "aliases", "mesh_bundle"])
         for key, files in groups.items():
-            names = labels.get(key, {})
+            display = [names.get(key, {}).get(lang, "") for lang in LANGUAGES]
             for name in files:
-                table.writerow([key, " / ".join(names), name])
+                table.writerow([key, *display, " / ".join(labels.get(key, {})), name])
     print(f"Wrote {len(groups)} character keys to {path}")
 
 
@@ -170,15 +196,21 @@ def main(argv=None):
     groups = index_characters(rows)
     if not groups:
         raise ValueError("No supported character mesh bundles in the index")
-    aliases = []
+    aliases, names = [], {}
     if args.table or query_key(args.name) not in groups:
-        aliases = read_aliases(cfg.get("aliases", {}), config_dir)
+        aliases, names = read_names(cfg.get("aliases", {}), config_dir)
+    elif not args.out and not args.files and isinstance(cfg.get("aliases"), str):
+        # Exact keys work independently of an optional local name table.
+        try:
+            _, names = read_names(cfg["aliases"], config_dir)
+        except (OSError, ValueError, csv.Error):
+            pass
     if args.table:
         if output.suffix.lower() != ".tsv":
             raise ValueError("Use a .tsv file for the cross-reference")
-        write_table(groups, aliases, output)
+        write_table(groups, aliases, output, names)
         return
-    key = resolve(groups, args.name, aliases)
+    key = resolve(groups, args.name, aliases, names)
     files = groups[key]
     if len(files) != 1:
         raise ValueError("Multiple mesh bundles match. Check the index: " + ", ".join(files))
@@ -186,7 +218,10 @@ def main(argv=None):
     if root:
         source_path(root, name, rows[name].get("size"))
     if not args.out and not args.files:
-        print(json.dumps({"key": key, "mesh": name, "file_checked": bool(root)}))
+        result = {"key": key, "mesh": name, "file_checked": bool(root)}
+        if key in names:
+            result["names"] = names[key]
+        print(json.dumps(result, ensure_ascii=False))
         return
     if not root:
         raise ValueError("--files and --out require a game bundle folder via --root or config")
@@ -234,6 +269,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
     try:
         main()
     except (OSError, ValueError, ImportError, KeyError, RuntimeError) as exc:

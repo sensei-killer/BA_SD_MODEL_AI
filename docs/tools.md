@@ -58,7 +58,15 @@ To run without a configuration, pass `--index` with a file or directory. Add `--
 | Select a numbered outfit from the reported options | `python scripts/unpack.py ch0123 --body CH0123_Body02 --out work/example/study/alternate` |
 | Export an optional cross-reference for people to read | `python scripts/unpack.py --table local/characters.tsv` |
 
-Exact keys, numeric shortcuts such as `123` for `ch0123`, and local aliases are supported. For a longer list, set `aliases` to the relative path of a TSV with `asset_key` and `aliases` columns. Separate names with ` / `. Only these columns are used. The current index supplies filenames even when an older table has a `mesh_bundle` column. No table export or update is part of a normal job.
+Use an exact asset key, a numeric shortcut such as `123` for `ch0123`, or a local name. For multilingual lookup, set `aliases` to the relative path of a private UTF-8 TSV. Give each row an `asset_key` and any of these columns.
+
+| Column | Contents |
+| --- | --- |
+| `zh`, `en`, `ja`, `ko` | Chinese, English, Japanese, and Korean display names, including the costume for variants |
+| `aliases` | Short names, alternate spellings, and other word orders separated by ` / ` |
+| `mesh_bundle` | Optional snapshot for review. The index always supplies the current filename. |
+
+Plain lookup returns available display names in `names`, even for an exact key. An exact key still works without a table. Names accept differences in case, spacing, hyphens, underscores, and half-width or full-width parentheses. Shared short names list candidates with their full names. Use the confirmed full name or exact key for extraction. Table export preserves the language columns. The lookup is offline and does not require a table refresh per job.
 
 The lookup filters character dependency bundles by mesh, skinned renderer, and animator counts. Ambiguous keys or numbered bodies stop with candidates. Resolve the choice from available evidence. A missing file or a changed indexed size calls for checking that source and its index. The tool never rebuilds the index.
 

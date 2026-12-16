@@ -117,6 +117,46 @@ class LocalIndexTests(unittest.TestCase):
         self.configure("absent.tsv")
         self.assertEqual(json.loads(self.invoke("sample_original"))["mesh"], self.name)
 
+    def test_multilingual_lookup_and_table_round_trip(self):
+        labels = {"zh": "\u793a\u4f8b", "en": "Example Name", "ja": "\u30b5\u30f3\u30d7\u30eb",
+                  "ko": "\uc608\uc2dc \uc774\ub984 (\uaca8\uc6b8)"}
+        table = self.home / "names.tsv"
+        table.write_text("asset_key\tzh\ten\tja\tko\taliases\tmesh_bundle\nsample_original\t"
+                         + "\t".join(labels.values()) + "\tSample Alias / Demo\twrong.bundle\n",
+                         encoding="utf-8-sig")
+        self.configure(table.name)
+        for term in (*labels.values(), "sample_original", "Demo", "sample-alias",
+                     "\uc608\uc2dc\uc774\ub984\uff08\uaca8\uc6b8\uff09", "EXAMPLE_name"):
+            result = json.loads(self.invoke(term))
+            self.assertEqual(result["names"], labels)
+            self.assertEqual(result["mesh"], self.name)
+        copy = self.home / "new.tsv"
+        self.invoke("--table", copy)
+        self.configure(copy.name)
+        self.assertEqual(json.loads(self.invoke("Demo"))["names"], labels)
+        self.assertNotIn("wrong.bundle", copy.read_text(encoding="utf-8-sig"))
+
+    def test_shared_short_name_lists_both_full_names(self):
+        table = self.home / "names.tsv"
+        table.write_text("asset_key\ten\tko\taliases\n"
+                         "sample_original\tFirst Sample\t\uac00 \ub098\t\uB098\n"
+                         "missing\tSecond Sample\t\ub2e4 \ub098\t\uB098\n", encoding="utf-8")
+        self.configure(table.name)
+        with self.assertRaisesRegex(ValueError, r"Second Sample / .*First Sample / "):
+            self.invoke("\ub098")
+        self.assertEqual(json.loads(self.invoke("\uac00\ub098"))["key"], "sample_original")
+
+    def test_name_columns_alone_and_conflicting_entries(self):
+        table = self.home / "names.tsv"
+        table.write_text("asset_key\tko\nsample_original\t\uac00\n", encoding="utf-8")
+        self.configure(table.name)
+        self.assertEqual(json.loads(self.invoke("\uac00"))["key"], "sample_original")
+        with table.open("a", encoding="utf-8") as stream:
+            stream.write("sample_original\t\ub098\n")
+        with self.assertRaisesRegex(ValueError, "Conflicting ko"):
+            self.invoke("\uac00")
+        self.assertEqual(json.loads(self.invoke("sample_original"))["mesh"], self.name)
+
     def test_standalone_index_ignores_machine_defaults(self):
         stream = io.StringIO()
         with patch.object(unpack, "CONFIG", self.config), redirect_stdout(stream):
