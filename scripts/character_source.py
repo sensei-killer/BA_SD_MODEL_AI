@@ -37,13 +37,24 @@ def object_id(obj):
     return obj.assets_file.name.casefold(), obj.object_reader.path_id
 
 
+def skin_weights(indices, weights, vertex_count):
+    """A single bone index per vertex carries an implicit weight of one."""
+    if not indices or len(indices) != vertex_count:
+        raise ValueError("Missing or incomplete bone indices")
+    if not weights and all(len(ids) == 1 for ids in indices):
+        return [(1.0,)] * vertex_count
+    if not weights or len(weights) != vertex_count:
+        raise ValueError("Missing or incomplete bone weights")
+    return weights
+
+
 class CharacterSource:
     def __init__(self, index, rows, root, preload, source_path):
         self.rows, self.root, self.preload = rows, root, preload
         self.source_path = source_path
         self.used, self.warnings = [], []
         self.textures, self.bones, self.bone_ids = {}, {}, {}
-        self.assets, self.objects, self.owners = {}, {}, {}
+        self.assets, self.objects, self.owners, self.loaded = {}, {}, {}, {}
         for name, cabs in read_map(index / "bundle_files.json").items():
             for cab in cabs:
                 self.add_owner(cab, root, name)
@@ -64,8 +75,8 @@ class CharacterSource:
             raise ImportError("Install UnityPy for --files or --out. Plain lookup needs only Python") from exc
         size = self.rows.get(name, {}).get("size") if folder == self.root else None
         path = self.source_path(folder, name, size)
-        if path in self.used:
-            return
+        if path in self.loaded:
+            return self.loaded[path]
         env = UnityPy.load(path.read_bytes())
         files = [f for f in env.cabs.values() if hasattr(f, "objects")]
         if not files:
@@ -76,12 +87,13 @@ class CharacterSource:
                 raise ValueError(f"Duplicate serialized file: {key}")
             self.assets[key] = asset
         self.used.append(path)
+        self.loaded[path] = files
         return files
 
-    def dereference(self, ptr, expected, optional=False):
+    def record(self, ptr, expected=None, optional=False):
         """Resolve a path ID only inside its owning serialized file."""
         if not ptr.m_PathID:
-            raise ValueError(f"Null {expected} reference")
+            raise ValueError(f"Null {expected or 'asset'} reference")
         asset = ptr.assetsfile
         if ptr.m_FileID:
             if not 1 <= ptr.m_FileID <= len(asset.externals):
@@ -100,12 +112,21 @@ class CharacterSource:
                 raise ValueError(f"Indexed bundle does not contain {cab}. Refresh the CAB map")
             asset = self.assets[cab]
         record = asset.objects.get(ptr.m_PathID)
-        if record is None or record.type.name != expected:
-            raise ValueError(f"Missing {expected} {ptr.m_PathID} in {asset.name}. Check the index")
-        ident = (asset.name.casefold(), ptr.m_PathID)
+        if record is None or (expected and record.type.name != expected):
+            raise ValueError(f"Missing {expected or 'asset'} {ptr.m_PathID} in {asset.name}. Check the index")
+        return record
+
+    def decode(self, record):
+        ident = (record.assets_file.name.casefold(), record.path_id)
         if ident not in self.objects:
             self.objects[ident] = record.read()
         return self.objects[ident]
+
+    def dereference(self, ptr, expected, optional=False):
+        record = self.record(ptr, expected, optional)
+        if record is None:
+            return None
+        return self.decode(record)
 
     def component(self, obj, kind):
         for c in obj.m_Component:
@@ -128,6 +149,11 @@ class CharacterSource:
             transform = self.dereference(parent, "Transform") if parent.m_PathID else None
         return chain[::-1]
 
+    def bone_name(self, name, transform):
+        if self.bone_ids.setdefault(name, object_id(transform)) != object_id(transform):
+            raise ValueError(f"Ambiguous bone name: {name}")
+        return name
+
     def bone(self, ptr):
         chain = self.lineage(self.dereference(ptr, "Transform"))
         parent, transforms = None, []
@@ -136,24 +162,29 @@ class CharacterSource:
             name = self.dereference(t.m_GameObject, "GameObject").m_Name
             if t is chain[0] and len(chain) > 1 and name.casefold() == self.key + "_mesh":
                 continue
-            if self.bone_ids.setdefault(name, object_id(t)) != object_id(t):
-                raise ValueError(f"Ambiguous bone name: {name}")
+            name = self.bone_name(name, t)
             self.bones.setdefault(name, {"parent": parent, "transform": transforms.copy()})
             parent = name
         return parent
 
-    def texture(self, obj):
+    def texture(self, obj, *, allow_duplicates=False):
         stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", obj.m_Name).strip(" .")
         if not stem or re.fullmatch(r"(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", stem, re.I):
             raise ValueError("Unsupported texture name")
         if stem.casefold().startswith(self.key + "_"):
             stem = self.key + stem[len(self.key):]
         name = stem + ".png"
+        taken = set()
         for existing, tex in self.textures.items():
-            if existing.casefold() == name.casefold():
-                if object_id(tex) != object_id(obj):
-                    raise ValueError(f"Conflicting texture filenames: {name}")
+            if object_id(tex) == object_id(obj):
                 return existing
+            taken.add(existing.casefold())
+        if name.casefold() in taken and not allow_duplicates:
+            raise ValueError(f"Conflicting texture filenames: {name}")
+        suffix = 1
+        while name.casefold() in taken:
+            suffix += 1
+            name = f"{stem}_{suffix}.png"
         self.textures[name] = obj
         return name
 
@@ -177,31 +208,37 @@ class CharacterSource:
                 "offset": [main.m_Offset.x, main.m_Offset.y]}
 
     def geometry(self, obj, renderer, materials):
-        from UnityPy.helpers.MeshHelper import MeshHandler
-
         skinned = hasattr(renderer, "m_Bones")
         owner = renderer if skinned else self.component(obj, "MeshFilter")
         mesh = self.dereference(owner.m_Mesh, "Mesh")
+        chain = self.lineage(self.component(obj, "Transform"))
+        return self.mesh_data(mesh, obj.m_Name, materials, [local_transform(t) for t in chain], renderer)
+
+    def mesh_data(self, mesh, name, materials, transform, renderer=None, *, archive=False):
+        from UnityPy.helpers.MeshHelper import MeshHandler
+
         data = MeshHandler(mesh)
         data.process()
         triangles = data.get_triangles()
-        if len(triangles) != len(materials):
-            raise ValueError(f"{obj.m_Name}: submesh and material counts differ")
+        if len(triangles) != len(materials) and not archive:
+            raise ValueError(f"{name}: submesh and material counts differ")
         uv = [getattr(data, f"m_UV{i}", None) for i in range(8)]
-        if not uv[0] or any(len(layer) != len(data.m_Vertices) for layer in uv if layer):
-            raise ValueError(f"{obj.m_Name}: missing or incomplete UVs")
-        record = {"name": obj.m_Name, "materials": materials, "vertices": data.m_Vertices,
+        if (not archive and not uv[0]) or any(len(layer) != len(data.m_Vertices) for layer in uv if layer):
+            raise ValueError(f"{name}: missing or incomplete UVs")
+        record = {"name": name, "materials": materials, "vertices": data.m_Vertices,
                   "normals": data.m_Normals, "triangles": triangles,
                   "uv": {f"UV{i}": v for i, v in enumerate(uv) if v},
-                  "transform": [local_transform(t) for t in self.lineage(self.component(obj, "Transform"))],
-                  "bones": []}
-        if skinned:
+                  "transform": transform, "bones": []}
+        if archive and data.m_Colors:
+            record["colors"] = data.m_Colors
+        if hasattr(renderer, "m_Bones"):
             if not renderer.m_Bones or len(renderer.m_Bones) != len(mesh.m_BindPose):
-                raise ValueError(f"{obj.m_Name}: missing or incomplete bind pose")
+                raise ValueError(f"{name}: missing or incomplete bind pose")
             record.update(bones=[self.bone(p) for p in renderer.m_Bones],
                           bind=[[[getattr(m, f"e{i}{j}") for j in range(4)] for i in range(4)]
                                 for m in mesh.m_BindPose],
-                          weights=data.m_BoneWeights, indices=data.m_BoneIndices)
+                          weights=skin_weights(data.m_BoneIndices, data.m_BoneWeights,
+                                               len(data.m_Vertices)), indices=data.m_BoneIndices)
         return record
 
     def read(self, key, name, body=None, files_only=False):
@@ -230,7 +267,12 @@ class CharacterSource:
                 self.dereference(owner.m_Mesh, "Mesh")
         return {"key": key, "meshes": meshes, "bones": self.bones}
 
+    def texture_image(self, name, tex, stage):
+        return tex.image
+
     def save_textures(self, stage):
         for name, tex in self.textures.items():
-            with (Path(stage) / name).open("xb") as stream:
-                tex.image.save(stream, format="PNG")
+            path = Path(stage) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as stream:
+                self.texture_image(name, tex, stage).save(stream, format="PNG")

@@ -14,6 +14,8 @@ For an original character, replace the outfit instruction with a description of 
 
 Already have a model or just want the style? Skip extraction. When a specific base is missing, the agent can [find and extract a local reference](docs/tools.md#optional-character-lookup) with one command using an existing bundle index. No database, background service, or recurring scan is required.
 
+Local lookup accepts Chinese, English, Japanese, and Korean names from a private table. To keep the original character reference and render clean views from it, use [the full source export](docs/tools.md#full-source-export). It saves a packed Blender library, a rigged character FBX, and separate character, effect, and scene textures. The renderer can omit accessories without removing them from the library.
+
 ## What the agent does
 
 | Before approval | After approval |

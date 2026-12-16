@@ -18,6 +18,8 @@ bundle_index.json
 bundle_files.json
 *cab_map.json
 source.json
+assets.json
+fbx.json
 .DS_Store
 Thumbs.db
 

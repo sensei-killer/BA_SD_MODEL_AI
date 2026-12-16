@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from PIL import Image
@@ -71,6 +72,48 @@ def run(blender):
         copy = folder / "isolated.blend"
         shutil.copyfile(stage / "sample.blend", copy)
         subprocess.run([*start, str(copy), "-P", str(check)], check=True)
+        run_library(folder, start, data, blender)
+
+
+def run_library(folder, start, data, blender):
+    stage = folder / "library"
+    base, extra = "textures/Character/sample.png", "textures/Effects/extra.png"
+    for name in (base, extra):
+        (stage / name).parent.mkdir(parents=True)
+        Image.new("RGBA", (8, 8), "orange").save(stage / name)
+    body, marker = data["meshes"]
+    mat = dict(PART["materials"][0], source="demo:1", slots={}, maps={"base": base})
+    effect = dict(mat, name="Glow", source="demo:2", maps={"_Extra": extra})
+    body.update(materials=[mat], group="Character", source="demo:3")
+    marker.update(materials=[mat], group="Attachments", source="demo:4")
+    hidden = dict(marker, group="Effects", name="Sample_FX", source="demo:5", uv={}, materials=[None])
+    data.update(archive=True, images=[base, extra], materials=[mat, effect], meshes=[body, marker, hidden])
+    payload = folder / "library.json"
+    payload.write_text(json.dumps(data), encoding="utf-8")
+    subprocess.run([*start, "-P", str(SCRIPT), "--", str(payload), str(stage)], check=True)
+    report = json.loads((stage / "fbx.json").read_text(encoding="utf-8"))
+    assert report["reimported"] and set(report["meshes"]) == {"Sample_Body", "Sample_Halo"}
+    assert report["base_images"] == ["sample.png"] and (stage / "sample.fbx").stat().st_size > 0
+    copy = folder / "standalone.blend"
+    shutil.copyfile(stage / "sample.blend", copy)
+    check = folder / "library_check.py"
+    check.write_text("""
+import bpy
+assert len(bpy.data.meshes) == 3
+assert bpy.data.objects["Sample_Halo"].visible_get()
+assert not bpy.data.objects["Sample_FX"].visible_get()
+assert bpy.data.materials["Glow"].use_fake_user
+assert len(bpy.data.images) == 2 and all(img.packed_file for img in bpy.data.images)
+print("RESULT", "Standalone library checks passed")
+""", encoding="utf-8")
+    subprocess.run([*start, str(copy), "-P", str(check)], check=True)
+    for label, options, expected in [("default", [], {"Sample_Body"}),
+                                     ("visible", ["--include", "*"], {"Sample_Body", "Sample_Halo"})]:
+        dest = folder / label
+        subprocess.run([sys.executable, str(SCRIPT.with_name("prep.py")), "study", str(copy), str(dest),
+                        "--inspect-only", "--blender", blender, *options], check=True)
+        result = json.loads((dest / "study.json").read_text(encoding="utf-8"))
+        assert set(result["selected"]) == expected and len(result["meshes"]) == 3
 
 
 if __name__ == "__main__":

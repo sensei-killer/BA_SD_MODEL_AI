@@ -2,7 +2,9 @@
 
 import json
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 
 import bpy
 from mathutils import Matrix, Quaternion, Vector
@@ -11,6 +13,7 @@ from mathutils import Matrix, Quaternion, Vector
 # Unity world to Blender world. The reflection also changes triangle winding.
 WORLD = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 MIRROR = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
+VISIBLE_GROUPS = {"Character", "Attachments"}
 
 
 def world(chain):
@@ -58,6 +61,13 @@ def make_rig(data):
     return rig
 
 
+def local_image(folder, filename):
+    path = (folder / filename).resolve(strict=True)
+    if not path.is_relative_to(folder.resolve()) or path.suffix.lower() != ".png":
+        raise ValueError("Expected a local PNG texture")
+    return bpy.data.images.load(str(path), check_existing=True)
+
+
 def material(info, folder, cache):
     name = info["name"]
     if name in cache:
@@ -72,10 +82,8 @@ def material(info, folder, cache):
     tree = mat.node_tree
     shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
     for i, (role, filename) in enumerate(info["maps"].items()):
-        if Path(filename).name != filename:
-            raise ValueError("Expected a local texture filename")
         node = tree.nodes.new("ShaderNodeTexImage")
-        node.image = bpy.data.images.load(str(folder / filename), check_existing=True)
+        node.image = local_image(folder, filename)
         node.label = role
         node.location = (-510, 300 - i * 310)
         if role == "base":
@@ -97,7 +105,7 @@ def material(info, folder, cache):
     return mat
 
 
-def make_mesh(part, rig, folder, cache):
+def make_mesh(part, rig, folder, cache, collection=None):
     transform = world(part["transform"])
     points = [transform @ Vector(v[:3]) for v in part["vertices"]]
     flip = transform.to_3x3().determinant() < 0
@@ -109,17 +117,29 @@ def make_mesh(part, rig, folder, cache):
     if mesh.validate():
         raise ValueError(f"Invalid source topology for {mesh.name}")
     obj = bpy.data.objects.new(part["name"], mesh)
-    bpy.context.scene.collection.objects.link(obj)
+    (collection or bpy.context.scene.collection).objects.link(obj)
+    if part.get("source"):
+        obj["source"] = part["source"]
+        obj["group"] = part["group"]
     for info in part["materials"]:
-        mesh.materials.append(material(info, folder, cache))
+        mesh.materials.append(material(info, folder, cache) if info else None)
     slots = [i for i, group in enumerate(part["triangles"]) for _ in group]
     mesh.polygons.foreach_set("material_index", slots)
     for name, uv in part["uv"].items():
         layer = mesh.uv_layers.new(name=name)
         for loop in mesh.loops:
             layer.data[loop.index].uv = uv[loop.vertex_index][:2]
-    mesh.uv_layers.active_index = 0
-    mesh.uv_layers[0].active_render = True
+    if mesh.uv_layers:
+        mesh.uv_layers.active_index = 0
+        mesh.uv_layers[0].active_render = True
+    if part.get("colors"):
+        colors = mesh.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="POINT")
+        values = part["colors"]
+        if len(values) != len(points):
+            raise ValueError(f"Invalid vertex color count on {mesh.name}")
+        divisor = 255.0 if any(max(color) > 1 for color in values) else 1.0
+        for v, color in zip(colors.data, values, strict=True):
+            v.color = tuple(c / divisor for c in color)
     mesh.shade_smooth()
     if part["normals"]:
         normal = transform.to_3x3().inverted().transposed()
@@ -161,24 +181,101 @@ def frame_reference(objects):
         region.view_distance = max(high - low) * 1.5
 
 
+def load_library(data, folder, cache):
+    groups = {}
+    for name in dict.fromkeys(m["group"] for m in data["meshes"]):
+        col = bpy.data.collections.new(name)
+        bpy.context.scene.collection.children.link(col)
+        groups[name] = col
+        if name not in VISIBLE_GROUPS:
+            bpy.context.view_layer.layer_collection.children[col.name].hide_viewport = True
+            col.hide_render = True
+    for info in data["materials"]:
+        mat = material(info, folder, cache)
+        mat.use_fake_user = True
+        mat["source"] = info["source"]
+        mat["texture_slots"] = json.dumps(info["slots"])
+    for filename in data["images"]:
+        image = local_image(folder, filename)
+        image.use_fake_user = True
+    return groups
+
+
+def export_character(data, folder):
+    """Keep the FBX focused on the rig and the displayed outfit. Verify a relocated copy."""
+    path = folder / (data["key"] + ".fbx")
+    parts = {p["name"]: p for p in data["meshes"] if p["group"] in VISIBLE_GROUPS}
+    bpy.ops.object.select_all(action="DESELECT")
+    for name in (*parts, data["key"]):
+        bpy.data.objects[name].select_set(True)
+    if "FINISHED" not in bpy.ops.export_scene.fbx(
+            filepath=str(path), object_types={"MESH", "ARMATURE"}, use_selection=True,
+            use_mesh_modifiers=False, add_leaf_bones=False, bake_anim=False,
+            path_mode="COPY", embed_textures=True, use_metadata=False):
+        raise ValueError("FBX export failed")
+    with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
+        copy = Path(temp) / path.name
+        shutil.copyfile(path, copy)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        if "FINISHED" not in bpy.ops.wm.fbx_import(filepath=str(copy), use_anim=False):
+            raise ValueError("FBX reimport failed")
+        bpy.context.view_layer.update()
+        actual = {obj.name: obj for obj in bpy.context.scene.objects if obj.type == "MESH"}
+        rigs = [obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE"]
+        if set(actual) != set(parts) or len(rigs) != 1:
+            raise ValueError(f"FBX objects changed: {sorted(actual)}")
+        if set(rigs[0].data.bones.keys()) != set(data["bones"]):
+            raise ValueError("FBX skeleton changed")
+        for name, part in parts.items():
+            obj = actual[name]
+            mesh = obj.data
+            mesh.calc_loop_triangles()
+            if (len(mesh.vertices) != len(part["vertices"])
+                    or len(mesh.loop_triangles) != sum(map(len, part["triangles"]))
+                    or len(mesh.uv_layers) != len(part["uv"])
+                    or len(mesh.materials) != len(part["materials"])):
+                raise ValueError(f"FBX geometry, UVs, or materials changed: {name}")
+            if part["bones"] and (obj.find_armature() != rigs[0] or
+                                  any(not v.groups for v in mesh.vertices)):
+                raise ValueError(f"FBX skin binding changed: {name}")
+            transform = world(part["transform"])
+            for v, point in zip(mesh.vertices, part["vertices"], strict=True):
+                if (obj.matrix_world @ v.co - transform @ Vector(point[:3])).length > 0.0001:
+                    raise ValueError(f"FBX vertex position changed on {name} at {v.index}")
+        expected = {Path(m["maps"]["base"]).name for p in parts.values() for m in p["materials"]
+                    if m and "base" in m["maps"]}
+        present = {Path(img.filepath).name for img in bpy.data.images
+                   if img.source == "FILE" and min(img.size) > 0}
+        if expected - present:
+            raise ValueError(f"Missing FBX base images: {sorted(expected - present)}")
+        return {"file": path.name, "meshes": list(parts), "bones": len(data["bones"]),
+                "base_images": sorted(expected), "reimported": True}
+
+
 def main():
     payload, folder = map(Path, sys.argv[sys.argv.index("--") + 1:])
     data = json.loads(payload.read_text(encoding="utf-8"))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rig = make_rig(data)
     cache = {}
-    objects = [make_mesh(part, rig, folder, cache) for part in data["meshes"]]
+    archive = data.get("archive", False)
+    groups = load_library(data, folder, cache) if archive else {}
+    objects = [make_mesh(part, rig, folder, cache, groups.get(part.get("group"))) for part in data["meshes"]]
     bpy.context.view_layer.update()
-    frame_reference(objects)
+    primary = [obj for obj in objects if not archive or obj.get("group") == "Character"]
+    frame_reference(primary or objects)
     for image in bpy.data.images:
         if image.source == "FILE":
             image.pack()
-            image.filepath = "//" + Path(image.filepath).name
+            image.filepath = "//" + Path(image.filepath).relative_to(folder.resolve()).as_posix()
             for packed in image.packed_files:
                 packed.filepath = image.filepath
     scene = bpy.context.scene
     scene.view_settings.view_transform = "Standard"
     scene["reference"] = "Static base-color preview. Game shaders and animation are not included."
+    if archive:
+        scene["character_library"] = True
+        scene["library"] = "Show hidden collections to inspect other parts. See assets.json for placements and maps."
     path = folder / (data["key"] + ".blend")
     bpy.ops.wm.save_as_mainfile(filepath=str(path), relative_remap=False)
     bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
@@ -191,9 +288,19 @@ def main():
             raise ValueError(f"Missing armature on {obj.name}")
     for img in bpy.data.images:
         if img.source == "FILE" and (not img.packed_file or not img.filepath.startswith("//")
-                                     or any(p.filepath != img.filepath for p in img.packed_files)):
+                                     or any(Path(p.filepath) != Path(img.filepath) for p in img.packed_files)):
             raise ValueError(f"Missing or nonportable texture: {img.name}")
-    print("RESULT", json.dumps({"reference": path.name, "meshes": len(data["meshes"])}))
+    result = {"reference": path.name, "meshes": len(data["meshes"])}
+    if archive:
+        present = {Path(img.filepath.removeprefix("//")).as_posix() for img in bpy.data.images
+                   if img.source == "FILE"}
+        if set(data["images"]) != present:
+            raise ValueError(f"Texture list changed on reopen: {sorted(set(data['images']) ^ present)[:8]}")
+        if len(bpy.data.materials) != len(data["materials"]):
+            raise ValueError("Material list changed on reopen")
+        result["fbx"] = export_character(data, folder)
+        (folder / "fbx.json").write_text(json.dumps(result["fbx"], indent=2), encoding="utf-8")
+    print("RESULT", json.dumps(result))
 
 
 if __name__ == "__main__":

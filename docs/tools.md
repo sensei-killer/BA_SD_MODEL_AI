@@ -68,15 +68,38 @@ Use an exact asset key, a numeric shortcut such as `123` for `ch0123`, or a loca
 
 Plain lookup returns available display names in `names`, even for an exact key. An exact key still works without a table. Names accept differences in case, spacing, hyphens, underscores, and half-width or full-width parentheses. Shared short names list candidates with their full names. Use the confirmed full name or exact key for extraction. Table export preserves the language columns. The lookup is offline and does not require a table refresh per job.
 
-The lookup filters character dependency bundles by mesh, skinned renderer, and animator counts. Ambiguous keys or numbered bodies stop with candidates. Resolve the choice from available evidence. A missing file or a changed indexed size calls for checking that source and its index. The tool never rebuilds the index.
+The lookup filters character dependency bundles by mesh, skinned renderer, and animator counts. Ambiguous names list candidates. Render-only extraction also requires a choice when several numbered outfits share a model. Resolve the choice from available evidence. A missing file or a changed indexed size calls for checking that source and its index. The tool never rebuilds the index.
+
+### Full source export
+
+When a user wants the source model as well as clean turnarounds, extract once and use the packed Blender file for both. Pass a new private directory. The same local names and variant checks apply.
+
+```sh
+python scripts/unpack.py "Sample Winter" --full --out work/example/study/full
+python scripts/prep.py study work/example/study/full/sample_winter.blend work/example/study/views
+```
+
+| Output | Contents |
+| --- | --- |
+| `<key>.blend` | One editable object per distinct mesh, packed PNGs, and all collected materials. The character and attachments are visible. Other outfits, outlines, effect geometry, and scene geometry start hidden. |
+| `<key>.fbx` | Displayed character and attachments, mesh skinning, skeleton, UVs, and embedded base images. The tool reimports the FBX in a clean scene before saving the output folder. |
+| `textures/` | PNGs under `Character`, `Effects`, and `Scene` as applicable. A BC6H lightmap also has a DDS with its original compressed mip levels. Use that file for HDR data. |
+| `assets.json` | Mesh and material IDs, texture slots with UV scale and offset, renderer placements, shared references, engine resource IDs, and the displayed outfit. |
+| `source.json` | Input bundle filenames, output inventory, FBX check, and warnings. |
+
+The tool matches the exact character key in the index and container paths. It follows the selected entries' preload ranges, renderer references, material maps, and linked effect prefabs. It does not copy entire shared bundles. Repeated uses of one mesh have separate renderer records. Use `--full --files` to list input files without exporting.
+
+Use `--body` to choose which numbered outfit appears in the viewport and FBX. If omitted in full mode, the first numbered outfit in name order is visible. Other outfits stay in the Blender file. Check the preview before choosing a reference. For a full Blender library, `study` defaults to the visible `Character` group. Pass `--include "*"` to include visible attachments. This filter never edits the source. The FBX uses the ordinary visible-mesh rules.
+
+These files reconstruct a static reference from compiled assets. They cannot recover the artist's original FBX bytes or layered artwork. Particle renderers are recorded as references. The tool does not simulate particles, game shaders, animation, or runtime attachment logic. Items can be separate in the bind pose. Built-in engine resources are listed by ID. Review warnings for static fallback geometry and unsupported texture types.
 
 ### Reference limits
 
-The importer recognizes key-prefixed body, head, face, hair, and halo renderers. Numbered outfits share the unnumbered parts. Other naming schemes or split bundles may require manual inspection. It follows file and object IDs for the chosen parts, preserves mesh triangles, UVs, material slots, bind positions, and weights, and uses simple base-color materials. Bone display lengths are approximate. Check `source.json` for missing optional maps.
+The smaller export without `--full` recognizes key-prefixed body, head, face, hair, and halo renderers. Numbered outfits share the unnumbered parts. Other naming schemes or split bundles may require manual inspection. It follows file and object IDs for the chosen parts, preserves mesh triangles, UVs, material slots, bind positions, and weights, and uses simple base-color materials. Bone display lengths are approximate. Check `source.json` for missing optional maps.
 
 Review the preview for missing accessories, the intended outfit, and a complete face. The game shader, animated expressions, and runtime attachments are outside the importer. A mouth atlas may be packed even if the static preview lacks a mouth. Use verified facial references before drawing conclusions. The source bundles remain read-only.
 
-Run `python tests/reference_smoke.py --blender blender` to test the importer with a synthetic skinned mesh and a rigid marker. It reopens a standalone copy and checks UVs, normals, packed images, weights, and deformation.
+Run `python tests/reference_smoke.py --blender blender` to test the importer with a synthetic skinned mesh and a rigid marker. It checks UVs, normals, packed images, skin deformation, full-library visibility, FBX reimport, and default study selection on synthetic data.
 
 ## Inventory
 
@@ -93,7 +116,7 @@ python scripts/prep.py study work/example/clean.blend work/example/final --front
 ```
 
 1. Read `study.json` for mesh names, evaluated triangle counts, UV layers, bounds, material images, bone counts, and basic source weight statistics. The report covers meshes in the active view layer. Weights count positive vertex group assignments to deform bones. Rigid bone parenting needs separate inspection.
-2. Inspect the thumbnails and choose one costume. The default includes all visible meshes enabled for rendering. Use repeatable, case-sensitive `--include` and `--exclude` patterns to isolate the intended pieces. Exclusions take precedence. The example names are placeholders for actual mesh names.
+2. Inspect the thumbnails and choose one costume. For ordinary inputs, the default includes all visible meshes enabled for rendering. A full source library defaults to its visible character group. Use repeatable, case-sensitive `--include` and `--exclude` patterns to isolate the intended pieces. Exclusions take precedence. The example names are placeholders for actual mesh names.
 3. Front is the direction from the model toward the front camera in a Z-up scene. Auto mode estimates it from paired limb names. Check the result visually. If the rig is missing or ambiguous, supply `--front=-Y`, `--front=+Y`, `--front=-X`, or `--front=+X`. Objects facing a diagonal direction need alignment on a working copy.
 4. The tool renders the current evaluated pose from three orthographic views at one scale. It takes base color and opacity from a Principled BSDF, then applies the selected material treatment to a temporary copy for the shaded pass. Inspect custom shaders, atlas-driven expressions, missing textures, and alpha. Convert unsupported materials to a simple preview setup in a private copy. Non-mesh objects and collection instances require conversion to meshes first.
 5. Open `flat.png` and `shaded.png` plus their three individual PNGs in `flat/` and `shaded/`. The default sheet is 3072 x 1728. The tool checks for empty or clipped frames, identical alpha masks across treatments, and a visible RGB difference. See `alignment.json` for occupied bounds. These checks cannot establish identity, correct view order, or design fidelity. Check the face and asymmetric details manually as the executing agent.
@@ -104,7 +127,7 @@ The default `--shading figure` uses broad, camera-relative highlights and short-
 
 The agent can override inferred material names with repeatable, case-sensitive patterns such as `--material "*Fringe*=hair" --material "*Uniform*=cloth"`. The last matching rule wins. Available roles are `hair`, `cloth`, `skin`, `face`, `expression`, `detail`, `accent`, `body`, and `matte`. Unknown materials use matte shading. Where possible, expression decals share shading with the closest face surface. Check `study.json` for the assigned roles, active maps, and whether face shading was shared.
 
-For a model named `Sample.fbx` or `Sample.blend`, the tool checks for these optional PNGs beside the model. Automatic selection requires a matching base image size, compatible channel values, and one matching material named `Sample_Hair` or `Sample_Body`. This convention is specific to some exports. Always inspect the results.
+For a model named `Sample.fbx` or `Sample.blend`, the tool checks for these optional PNGs beside the model or in `textures/Character` for a full source library. Automatic selection requires a matching base image size, compatible channel values, and one matching material named `Sample_Hair` or `Sample_Body`. This convention is specific to some exports. Always inspect the results.
 
 | Optional file | Manual override | Expected data |
 | --- | --- | --- |

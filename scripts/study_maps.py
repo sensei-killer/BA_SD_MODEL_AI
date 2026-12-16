@@ -26,8 +26,11 @@ def atlas_matches(image, key):
 
 
 def discover_maps(source):
-    """Look beside the model only. Unrelated masks never need to leave the folder."""
+    """Check a known character library folder or the directory beside the model."""
     root = source.resolve(strict=True).parent
+    library = root / "textures" / "Character"
+    if (root / "assets.json").is_file() and library.is_dir() and library.resolve().is_relative_to(root):
+        root = library
     found = {}
     for key, suffix in SUFFIXES.items():
         path = root / (source.stem + suffix + ".png")

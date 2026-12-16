@@ -33,6 +33,24 @@ class StudyMapTests(unittest.TestCase):
         self.assertTrue(atlas_matches(mask, "body_mask"))
         self.assertFalse(atlas_matches(mask, "hair_spec"))
 
+    def test_full_library_uses_character_folder_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "Sample.blend"
+            source.touch()
+            (root / "assets.json").write_text("{}", encoding="utf-8")
+            for subfolder in ("Effects", "Character"):
+                path = root / "textures" / subfolder
+                path.mkdir(parents=True)
+                color = Image.new("RGB", (32, 32), "gray")
+                color.save(path / "Sample_Hair.png")
+                mask = Image.new("RGB", color.size)
+                mask.putpixel((0, 0), (0, 128, 0))
+                mask.save(path / "Sample_Hair_Mask.png")
+                if subfolder == "Effects":
+                    self.assertEqual(discover_maps(source), {})
+            self.assertEqual(discover_maps(source), {"hair_mask": path / "Sample_Hair_Mask.png"})
+
     def test_prepared_specular_map_keeps_the_source_untouched(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

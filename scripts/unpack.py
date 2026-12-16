@@ -174,6 +174,8 @@ def main(argv=None):
     parser.add_argument("--preload", type=Path, help="Optional folder of shared bundles")
     parser.add_argument("--blender", help="Blender executable for reference extraction")
     parser.add_argument("--body", help="Numbered body part to include when several outfits share a mesh bundle")
+    parser.add_argument("--full", action="store_true",
+                        help="Collect the source library, including effect maps, and export a character FBX")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", type=Path, help="Write a new, optional TSV cross-reference")
     mode.add_argument("--files", action="store_true", help="Print the verified source file list only")
@@ -183,6 +185,8 @@ def main(argv=None):
         parser.error("Provide a name or --table PATH")
     if args.body and not (args.out or args.files):
         parser.error("--body requires --out or --files")
+    if args.full and not (args.out or args.files):
+        parser.error("--full requires --out or --files")
     if args.out and (args.out.exists() or args.out.is_symlink()):
         raise FileExistsError("Output exists. Use the existing reference or choose a new directory")
     if args.table and (args.table.exists() or args.table.is_symlink()):
@@ -228,12 +232,17 @@ def main(argv=None):
     blender = args.blender or cfg.get("blender") or "blender"
     if args.out and not shutil.which(blender):
         raise ValueError("Pass --blender with the path to Blender")
-    if __package__:
-        from .character_source import CharacterSource
+    if args.full:
+        if __package__:
+            from .full_source import FullSource as Reader
+        else:
+            from full_source import FullSource as Reader
+    elif __package__:
+        from .character_source import CharacterSource as Reader
     else:
-        from character_source import CharacterSource
+        from character_source import CharacterSource as Reader
 
-    reader = CharacterSource(index.parent, rows, root, preload, source_path)
+    reader = Reader(index.parent, rows, root, preload, source_path)
     character = reader.read(key, name, body=args.body, files_only=args.files)
     if args.files:
         print(json.dumps({"key": key, "files": [str(p) for p in reader.used],
@@ -259,11 +268,22 @@ def main(argv=None):
                   "textures": list(reader.textures), "warnings": reader.warnings,
                   "objects": [item["name"] for item in character["meshes"]],
                   "bones": len(character["bones"]), "blend": blend.name}
+        if args.full:
+            report["mode"] = "full"
+            report["fbx"] = read_json(stage / "fbx.json")
+            (stage / "fbx.json").unlink()
+            if not (stage / (key + ".fbx")).is_file() or not report["fbx"].get("reimported"):
+                raise ValueError("Missing verified FBX export")
+            report["library"] = "assets.json"
+            (stage / "assets.json").write_text(json.dumps(reader.library, indent=2, allow_nan=False),
+                                               encoding="utf-8")
         (stage / "source.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         if output.exists():
             raise FileExistsError("Output already exists")
         stage.rename(output)
     print(json.dumps({"key": key, "reference": str(output / blend.name),
+                      **({"fbx": str(output / (key + ".fbx")), "meshes": len(report["objects"])}
+                         if args.full else {}),
                       "textures": len(reader.textures), "bones": report["bones"],
                       "warnings": reader.warnings}, ensure_ascii=False))
 

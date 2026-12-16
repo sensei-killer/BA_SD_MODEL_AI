@@ -193,7 +193,9 @@ class LocalIndexTests(unittest.TestCase):
         (self.index / "preload_cab_map.json").write_text(json.dumps({"cab-c": "shared.bundle"}))
         reader = CharacterSource(self.index, self.rows, self.root, self.home, unpack.source_path)
         def asset(name):
-            return NS(name=name, objects={12: NS(type=NS(name="Texture2D"), read=lambda: name)})
+            file = NS(name=name, objects={})
+            file.objects[12] = NS(assets_file=file, path_id=12, type=NS(name="Texture2D"), read=lambda: name)
+            return file
         local = asset("local")
         local.externals = [NS(name=c) for c in ("CAB-B", "CAB-C", "CAB-X")]
         def load(folder, name):

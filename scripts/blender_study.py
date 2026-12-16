@@ -272,8 +272,10 @@ def main():
     arms = [o for o in objects if o.type == "ARMATURE"]
     materials = {s.material for o in meshes for s in o.material_slots if s.material}
     records = [measure(o, graph) for o in meshes]
+    study_only = not args.include and bpy.context.scene.get("character_library", False)
     selected = [o for o, info in zip(meshes, records)
                 if info["visible"] and info["triangles"]
+                and (not study_only or o.get("group") == "Character")
                 and (not args.include or any(fnmatchcase(o.name, p) for p in args.include))
                 and not any(fnmatchcase(o.name, p) for p in args.exclude)]
     axis = infer_front(arms) if args.front == "auto" else args.front
