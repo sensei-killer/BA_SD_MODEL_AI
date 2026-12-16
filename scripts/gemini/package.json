@@ -1,0 +1,15 @@
+{
+  "name": "ba-sd-gemini",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Generate one reference sheet in a verified Chrome session.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test gemini-session.test.js gemini-actions.test.js"
+  },
+  "dependencies": {
+    "playwright-core": "1.64.1"
+  }
+}

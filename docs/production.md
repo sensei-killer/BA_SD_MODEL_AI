@@ -35,6 +35,8 @@ If only a design is available, infer a provisional base from the design and any 
 
 For an outfit, establish a preservation list and a change list. Record face and body landmarks in a common pose. Compare the eye line, chin, head width, shoulder width, and body height in normalized image coordinates. Preserve the source rig and expression behavior when compatibility is required and reuse is permitted.
 
+For an outfit change, use the authorized source armature as the starting point. Preserve the joint names, parents, local rest transforms, and useful deformation helpers. Fit new clothing around that skeleton and check transferred weights during motion. Record any new accessory bones separately. Use the actual hip, knee, and ankle origins for alignment. Imported bone display lengths may be arbitrary. Check the rest pose separately from the current animated frame.
+
 Choose comparable characters by proportions, outfit complexity, and intended use. Inspect several examples when available. Measure triangle counts by component, mesh boundaries, UV islands and overlap, atlas sizes, material slots, alpha handling, skin influences, and joint loops. Compare like with like. Count detachable parts separately and state whether hair and head accessories contribute to height. Derive ranges from the observed samples. Label a one-model estimate as such. Never present an inferred budget as an official studio standard.
 
 ## 3. Prepare the base and matched turnarounds
@@ -46,6 +48,8 @@ Choose comparable characters by proportions, outfit complexity, and intended use
 5. Render the base character and prepare a clean base image if none exists. Give the image tool the base image, base turnaround, and new design, each with its role stated. A service such as Nano Banana may be used when available and authorized. A local paint or render pass can serve the same role.
 
 ### Generate one design in two treatments
+
+When compositing a pose guide, keep the head, torso, and legs in the same camera space. Compare the projected joint origins with the guide and the resulting sheet. A knee can bend naturally in the source while the whole leg is displaced in the composite. Correct the misplaced layer, keep the measured bend, and never infer the exact joint position from the outline of loose pants.
 
 First establish the **flat-color master**. Retain authored color details, linework, and intentional painted accents. Exclude scene lighting, cast shadows, highlights from the light rig, and ambient occlusion. For renders, use an unlit color path that preserves transparency.
 

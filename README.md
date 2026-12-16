@@ -42,6 +42,8 @@ The local tools inventory files, measure Blender and FBX references, render matc
 
 The [default shaded preview](docs/tools.md#material-settings) has the finish of a painted figure. Soft highlights follow the hair, matte cloth retains its folds, and nearby parts cast short contact shadows. Keep the flat version for color sampling. Use the shaded version to judge form.
 
-The agent still selects the right outfit, verifies the face and materials, and builds the final asset. The tools do not include hosted image or 3D generation clients. They render an existing model. Creating a new design requires a separate image tool or artwork by the agent.
+The optional [Gemini web tool](scripts/gemini/README.md) uses an approved, signed-in Chrome session to generate one sheet at a time. It can turn a reviewed color sheet and a material sample into a shaded modeling reference. A local manifest makes the source of each edit explicit. The tool checks the selected account, input files, and request receipt before sending.
+
+The agent selects the outfit, checks facial details and materials, and builds the final asset. Hosted 3D generation remains separate.
 
 This is an independent project. Examples and targets come from the supplied references. No game assets or official production specifications are included. See [LICENSE](LICENSE) for the repository license.

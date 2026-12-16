@@ -12,6 +12,12 @@ python -m unittest discover -s tests -v
 
 The tool runs locally. It creates new outputs and refuses to replace existing files or split directories. Use a new revision path when rerunning. Keep inventories private, as relative filenames may identify a project.
 
+## Optional Gemini image generation
+
+Use the [Chrome adapter and manifest guide](../scripts/gemini/README.md) for an authorized image request. Keep each character's files in its own private job directory. The adapter is self-contained in this checkout. Install its optional dependencies with `npm ci --prefix scripts/gemini --ignore-scripts`. The other tools work without Node.js.
+
+Run `python scripts/gemini_web.py work/example/gemini.web.json` to check the local queue without a browser. Before submitting a material edit, verify that its parent is the reviewed color sheet and the other input supplies only the surface finish. Check the source skeleton in the same camera before accepting a new master. Preserve an existing knee bend and correct any shift caused by compositing.
+
 ## Optional character lookup
 
 Use this only to locate a missing base in an authorized local installation. Skip it when the model is available or the brief only calls for a style. The other commands work independently. Keep all bundles, names, indexes, and extracted files private.

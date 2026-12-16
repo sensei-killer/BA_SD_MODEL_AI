@@ -11,6 +11,10 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+node_modules/
+npm-debug.log*
+gemini.web.json
+gemini-*-????????????????.json
 *.bundle
 *.tsv
 unpack.json
