@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from scripts.character_source import skin_weights
+from scripts.character_source import compressed_skin, separate_backfaces, skin_weights
 from scripts.full_source import (FullSource, ModelSource, bc6h_dds, container_scope, displayed_outfit,
                                  core_part, model_branch, model_path, references, source_scope, unique_name)
 
@@ -65,6 +65,35 @@ class LibraryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 skin_weights(indices, None, 2)
         self.assertEqual(skin_weights([(0, 1)], [(0.4, 0.6)], 1), [(0.4, 0.6)])
+
+    def test_compressed_skin_stays_aligned_after_roundoff_and_implicit_weight(self):
+        # Adding these first three fractions sequentially falls just short of one.
+        ids, rows = compressed_skin([2, 1, 5, 7, 0, 1, 4, 3, 2, 5], [20, 6, 5, 31, 14, 7, 5, 8, 23], 4)
+        self.assertEqual(ids, [[2, 1, 5], [7], [0, 1, 4, 3], [2, 5]])
+        self.assertEqual(rows, [[20/31, 6/31, 5/31], [1], [14/31, 7/31, 5/31, 5/31], [8/31, 23/31]])
+
+    def test_compressed_skin_rejects_bad_sums_and_unmatched_streams(self):
+        for ids, weights in [([0], [32]), ([0, 1], [21, 11]), ([0], [-1]), ([], [31]),
+                             ([0, 1, 2], [15, 7, 6]), ([0], [15]), ([0], [31, 31]), ([0, 1], [31])]:
+            with self.subTest(ids=ids, weights=weights), self.assertRaises(ValueError):
+                compressed_skin(ids, weights, 1)
+
+    def test_backfaces_retain_winding_slots_and_every_vertex_attribute(self):
+        points = [(i, 0, 0) for i in range(4)]
+        part = dict(name="Sample", vertices=points, normals=points, colors=points, indices=points,
+                    weights=points, uv={"UV0": points, "UV1": points},
+                    triangles=[[(0, 1, 2), (2, 1, 3)], [(1, 0, 2), (3, 1, 2)]])
+        separate_backfaces(part)
+        self.assertEqual(part["backface_sources"], [1, 0, 2, 3])
+        self.assertEqual(part["triangles"], [[(0, 1, 2), (2, 1, 3)], [[4, 5, 6], [7, 4, 6]]])
+        for values in (part["vertices"], part["normals"], part["colors"], part["indices"],
+                       part["weights"], *part["uv"].values()):
+            self.assertEqual(values, points + [points[i] for i in (1, 0, 2, 3)])
+
+    def test_backface_split_does_not_hide_invalid_triangles(self):
+        for tri in [(1, 2, 0), (0, 0, 2), (3, 2, 0), (-1, 1, 2)]:
+            with self.subTest(tri=tri), self.assertRaises(ValueError):
+                separate_backfaces(dict(name="Sample", vertices=[0, 1, 2], triangles=[[(0, 1, 2), tri]]))
 
     def test_distinct_names_and_outfit_selection(self):
         names = set()

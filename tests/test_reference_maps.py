@@ -62,6 +62,36 @@ class MaterialTests(unittest.TestCase):
         self.assertFalse(self.warnings)
         self.assertEqual(self.mat["maps"]["base"], "eyes.png")
 
+    def test_skin_tinted_patch_ignores_unused_corners_and_keeps_painted_texels(self):
+        self.eye.paste((248, 204, 202, 255), (0, 24, 8, 32))
+        self.eye.putpixel((7, 24), self.ink)
+        self.eye.putpixel((3, 27), self.ink)
+        self.eye.save(self.root / "eyes.png")
+        self.assertFalse(self.run_preview())
+        self.eye.putpixel((3, 27), (248, 205, 203, 255))
+        self.eye.save(self.root / "eyes.png")
+        record, = self.run_preview()
+        self.assertEqual(record["skin_rgba"], list(self.skin))
+        self.assertFalse(self.warnings)
+
+    def test_split_expression_requires_one_mouth_in_the_same_coordinate_space(self):
+        pose = [[(0, 0, 0), (1, 0, 0, 0), (1, 1, 1)]]
+        mouth = dict(self.part, materials=[self.mat], triangles=[[[3, 4, 5]]], transform=pose)
+        self.part["transform"] = [[(0.01, 0, 0), *pose[0][1:]]]
+        self.part["triangles"][1] = [[0, 1, 2]]
+        self.part["uv"]["UV0"][0] = (.8, .8)
+        self.data["meshes"].insert(0, mouth)
+        self.assertFalse(self.run_preview())
+        self.assertIn("Expression", self.warnings.pop())
+        self.part["transform"] = [[(1e-9, 0, 0), *pose[0][1:]]]
+        self.part["triangles"][1] = [[3, 4, 5]]
+        self.assertFalse(self.run_preview())
+        self.assertIn("Expression", self.warnings.pop())
+        self.part["triangles"][1] = [[0, 1, 2]]
+        record, = self.run_preview()
+        self.assertEqual(record["kind"], "static_mouth")
+        self.assertFalse(self.warnings)
+
     def test_ambiguous_geometry_or_tile_preserves_the_input_and_reports_the_material(self):
         for change in ("overlap", "distance", "tile", "reused"):
             with self.subTest(change=change):

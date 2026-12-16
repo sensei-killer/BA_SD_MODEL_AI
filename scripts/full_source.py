@@ -437,6 +437,8 @@ class FullSource(CharacterSource):
             parts.append(part)
             catalog[-1].update(vertices=len(part["vertices"]), triangles=sum(map(len, part["triangles"])),
                                bones=len(part["bones"]), uv=list(part["uv"]))
+            if "backface_sources" in part:
+                catalog[-1]["backface_sources"] = part["backface_sources"]
         return parts, catalog
 
     def collect_sources(self, name):

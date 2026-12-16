@@ -48,6 +48,87 @@ def skin_weights(indices, weights, vertex_count):
     return weights
 
 
+def compressed_skin(indices, weights, vertex_count):
+    """Split packed influences in integer units before converting to floats."""
+    joints, rows = [], []
+    wi = bi = 0
+    for vertex in range(vertex_count):
+        remaining = 31
+        row = []
+        # Only the first three weights are explicit. A positive remainder
+        # requires one more bone index. Float sums can invent that fourth bone.
+        while remaining and len(row) < 3:
+            if wi >= len(weights) or not 0 <= weights[wi] <= remaining:
+                raise ValueError(f"Invalid compressed weights at vertex {vertex}")
+            remaining -= weights[wi]
+            row.append(weights[wi])
+            wi += 1
+        if remaining:
+            row.append(remaining)
+        end = bi + len(row)
+        if end > len(indices):
+            raise ValueError(f"Missing compressed bone index at vertex {vertex}")
+        joints.append(indices[bi:end])
+        rows.append([value / 31 for value in row])
+        bi = end
+    if wi != len(weights) or bi != len(indices):
+        raise ValueError("Extra compressed skin data after the last vertex")
+    return joints, rows
+
+
+def decode_mesh(mesh):
+    from UnityPy.helpers.MeshHelper import MeshHandler
+
+    packed = mesh.m_CompressedMesh
+    has_skin = packed and packed.m_Weights.m_NumItems
+    if has_skin:
+        from attrs import evolve
+        from UnityPy.helpers.PackedBitVector import unpack_ints
+
+        # Skip UnityPy's floating-point skin decoder on a separate mesh view.
+        # Keep the shared source intact, including the reader for streamed data.
+        geometry = evolve(packed, m_Weights=evolve(packed.m_Weights, m_NumItems=0))
+        source = evolve(mesh, m_CompressedMesh=geometry)
+        source.object_reader = mesh.object_reader
+    else:
+        source = mesh
+    data = MeshHandler(source)
+    data.process()
+    if has_skin:
+        data.m_BoneIndices, data.m_BoneWeights = compressed_skin(
+            unpack_ints(packed.m_BoneIndices), unpack_ints(packed.m_Weights), len(data.m_Vertices))
+    return data
+
+
+def separate_backfaces(part):
+    """Give reversed copies of a triangle separate points so Blender keeps both faces."""
+    count = len(part["vertices"])
+    seen, copies = set(), {}
+    for group in part["triangles"]:
+        for index, face in enumerate(group):
+            if len(set(face)) != 3 or min(face) < 0 or max(face) >= count:
+                raise ValueError(f"Invalid triangle in {part['name']}")
+            # Rotate the lowest index to the front without changing winding.
+            start = face.index(min(face))
+            a, b, c = face[start:] + face[:start]
+            if (a, b, c) in seen:
+                raise ValueError(f"Repeated triangle with identical winding in {part['name']}")
+            if (a, c, b) in seen:
+                group[index] = [copies.setdefault(v, count + len(copies)) for v in face]
+            seen.add((a, b, c))
+    if not copies:
+        return
+    for fields in (part, part["uv"]):
+        keys = ("vertices", "normals", "colors", "indices", "weights") if fields is part else fields
+        for key in keys:
+            values = fields.get(key)
+            if values:
+                if len(values) != count:
+                    raise ValueError(f"Incomplete {key} on {part['name']}")
+                fields[key] = [*values, *(values[v] for v in copies)]
+    part["backface_sources"] = list(copies)
+
+
 class CharacterSource:
     def __init__(self, index, rows, root, preload, source_path):
         self.rows, self.root, self.preload = rows, root, preload
@@ -215,10 +296,7 @@ class CharacterSource:
         return self.mesh_data(mesh, obj.m_Name, materials, [local_transform(t) for t in chain], renderer)
 
     def mesh_data(self, mesh, name, materials, transform, renderer=None, *, archive=False):
-        from UnityPy.helpers.MeshHelper import MeshHandler
-
-        data = MeshHandler(mesh)
-        data.process()
+        data = decode_mesh(mesh)
         triangles = data.get_triangles()
         if len(triangles) != len(materials) and not archive:
             raise ValueError(f"{name}: submesh and material counts differ")
@@ -239,6 +317,7 @@ class CharacterSource:
                                 for m in mesh.m_BindPose],
                           weights=skin_weights(data.m_BoneIndices, data.m_BoneWeights,
                                                len(data.m_Vertices)), indices=data.m_BoneIndices)
+        separate_backfaces(record)
         return record
 
     def read(self, key, name, body=None, files_only=False):
