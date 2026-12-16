@@ -1,4 +1,4 @@
-"""Collect a private character library using exact container entries and object pointers."""
+"""Collect the selected character or its full library from local asset references."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -15,6 +15,16 @@ VISUAL_TYPES = {"Mesh", "Material", "Texture2D", "Sprite", "MeshRenderer",
                 "SkinnedMeshRenderer", "ParticleSystemRenderer", "TrailRenderer", "LineRenderer"}
 BUILTINS = {"unity default resources", "unity_builtin_extra", "unity default extra"}
 BASE_MAPS = ("_MainTex", "_BaseMap", "_Tex_Main", "_Main_TexRGBA", "_Texture", "_Texture1")
+EXTRA = re.compile(
+    r"(?:^|[/_. -])(?:ol|outlines?|[vs]?fx|effects?|particles?|cut[_ -]?in|cutscene|"
+    r"ex|skill(?:cut)?|scenario|scenes?|background|stage)\d*(?=$|[/_. -])", re.I)
+
+
+def model_path(key, path):
+    """Only model containers may contribute renderers to a character export."""
+    path = path.replace("\\", "/").casefold()
+    prefix = f"assets/_mx/characters/{key}/model/"
+    return path.startswith(prefix) and path.endswith(".fbx") and not EXTRA.search(path[len(prefix):])
 
 
 def source_scope(key, filename):
@@ -92,7 +102,9 @@ def bc6h_dds(width, height, levels, payload):
 
 
 class FullSource(CharacterSource):
-    """Keep the render study independent of the richer source library."""
+    """Collect a full library only when explicitly requested."""
+
+    mode = "full"
 
     def __init__(self, *args):
         super().__init__(*args)
@@ -264,28 +276,40 @@ class FullSource(CharacterSource):
         self.materials[ident] = result
         return result
 
-    def renderer(self, component, role):
+    def renderer_info(self, component, role):
         obj = self.dereference(component.m_GameObject, "GameObject")
         chain = self.lineage(self.component(obj, "Transform"))
         names = [self.dereference(t.m_GameObject, "GameObject").m_Name for t in chain]
         kind = component.object_reader.type.name
-        materials = []
-        for ptr in component.m_Materials:
-            record = self.linked(ptr, "Material")
-            if record:
-                materials.append(self.library_material(self.decode(record), role))
-            else:
-                materials.append(None)
         info = {"path": "/".join(names), "role": role, "type": kind, "id": identity(component),
                 "enabled": bool(component.m_Enabled), "active": bool(obj.m_IsActive),
-                "transform": [local_transform(t) for t in chain],
-                "materials": [m["name"] if m else None for m in materials], "meshes": []}
+                "transform": [local_transform(t) for t in chain], "meshes": []}
+        return obj, info
+
+    def renderer_materials(self, info, pointers):
+        materials = []
+        for ptr in pointers:
+            record = self.linked(ptr, "Material")
+            if record:
+                materials.append(self.library_material(self.decode(record), info["role"]))
+            else:
+                materials.append(None)
+        info["materials"] = [m["name"] if m else None for m in materials]
         self.renderers.append(info)
+        return materials
+
+    def renderer_mesh(self, obj, component):
+        owner = component if hasattr(component, "m_Mesh") else self.component(obj, "MeshFilter")
+        return owner.m_Mesh
+
+    def renderer(self, component, role):
+        obj, info = self.renderer_info(component, role)
+        kind = info["type"]
+        materials = self.renderer_materials(info, component.m_Materials)
         if kind == "ParticleSystemRenderer":
             pointers = [getattr(component, f, None) for f in ("m_Mesh", "m_Mesh1", "m_Mesh2", "m_Mesh3")]
         elif kind in ("SkinnedMeshRenderer", "MeshRenderer"):
-            owner = component if kind == "SkinnedMeshRenderer" else self.component(obj, "MeshFilter")
-            pointers = [owner.m_Mesh]
+            pointers = [self.renderer_mesh(obj, component)]
         else:
             return
         for ptr in pointers:
@@ -308,7 +332,7 @@ class FullSource(CharacterSource):
                     if role in self.roles[ident])
 
     def choose(self, ident):
-        """Pick one editable instance per source mesh. Keep all placements in the manifest."""
+        """Pick one editable instance per source mesh."""
         instances = self.instances[ident]
         if not instances:
             return None, None, []
@@ -316,13 +340,13 @@ class FullSource(CharacterSource):
         def rank(item):
             info = item[0]
             root = info["path"].split("/")[0].casefold()
-            return (info["role"] != "Character", root != self.key,
-                    not any(m and m["maps"] for m in item[2]), info["path"], info["id"])
+            has_maps = (any(m and m["maps"] for m in item[2]) if item[2] is not None
+                        else any(p.m_PathID for p in item[1].m_Materials))
+            return (info["role"] != "Character", root != self.key, not has_maps, info["path"], info["id"])
 
         return min(instances, key=rank)
 
-    def build_meshes(self, files_only, body):
-        parts, catalog = [], []
+    def selected_meshes(self, body):
         base_skins = {}
         candidates = []
         for ident, record in self.items["Mesh"].items():
@@ -348,7 +372,6 @@ class FullSource(CharacterSource):
                          if role == "Character" and re.search(r"_body\d+$", m.m_Name, re.I))
         self.displayed = displayed_outfit(outfits, body)
         for ident, mesh, role, info, renderer, mats in candidates:
-            name = unique_name(mesh.m_Name or "Mesh", self.mesh_names)
             if mesh.m_Name in outfits and mesh.m_Name != self.displayed:
                 role = "Other outfits"
             transform = info["transform"] if info else []
@@ -356,8 +379,14 @@ class FullSource(CharacterSource):
                 donors = base_skins.get(tuple(mesh.m_BoneNameHashes), [])
                 if len(donors) == 1 and mesh.m_BoneNameHashes:
                     transform, renderer = donors[0][0]["transform"], donors[0][1]
-            if not mats or (not any(m and m["maps"] for m in mats) and self.particle_materials[ident]):
+            if mats is not None and self.particle_materials[ident] and not any(m and m["maps"] for m in mats):
                 mats = self.particle_materials[ident][:1]
+            yield ident, mesh, role, info, renderer, mats, transform
+
+    def build_meshes(self, files_only, body):
+        parts, catalog = [], []
+        for ident, mesh, role, info, renderer, mats, transform in self.selected_meshes(body):
+            name = unique_name(mesh.m_Name or "Mesh", self.mesh_names)
             # Keep unassigned slots without shifting the following submesh indices.
             count = len(mesh.m_SubMeshes)
             mats = (mats + [mats[-1] if mats else None] * count)[:count]
@@ -366,6 +395,8 @@ class FullSource(CharacterSource):
                             "renderer": info["id"] if info else None,
                             "materials": [m["name"] if m else None for m in mats]})
             if files_only:
+                for ptr in getattr(renderer, "m_Bones", None) or []:
+                    self.bone(ptr)
                 continue
             if mesh.m_BindPose and not getattr(renderer, "m_Bones", None):
                 self.warnings.append(f"{name}: no matching skeleton, saved as static geometry")
@@ -378,9 +409,7 @@ class FullSource(CharacterSource):
                                bones=len(part["bones"]), uv=list(part["uv"]))
         return parts, catalog
 
-    def read(self, key, name, body=None, files_only=False):
-        self.key = key
-        self.mesh_names.add(key.casefold())
+    def collect_sources(self, name):
         self.scan(name)
         for kind in sorted(VISUAL_TYPES):
             if kind.endswith("Renderer"):
@@ -395,8 +424,13 @@ class FullSource(CharacterSource):
             texture = self.linked(sprite.m_RD.texture, "Texture2D")
             if texture:
                 self.image(self.decode(texture), self.role(ident))
-        self.organize_textures()
+
+    def read(self, key, name, body=None, files_only=False):
+        self.key = key
+        self.mesh_names.add(key.casefold())
+        self.collect_sources(name)
         meshes, catalog = self.build_meshes(files_only, body)
+        self.organize_textures()
         for group in (self.materials, self.images):
             for ident, entry in group.items():
                 entry.update(roles=sorted(self.roles[ident]), paths=sorted(self.paths[ident]))
@@ -406,5 +440,55 @@ class FullSource(CharacterSource):
                         "meshes": catalog, "materials": list(self.materials.values()),
                         "textures": list(self.images.values()), "renderers": self.renderers,
                         "engine_resources": sorted(self.builtins)}
-        return {"key": key, "meshes": meshes, "bones": self.bones, "archive": True,
+        return {"key": key, "meshes": meshes, "bones": self.bones, "archive": True, "mode": self.mode,
                 "materials": self.library["materials"], "images": list(self.textures)}
+
+
+class ModelSource(FullSource):
+    """Follow only renderers on the selected model and the maps assigned to those parts."""
+
+    mode = "character"
+
+    def collect_sources(self, name):
+        # A model file can share a bundle with effects. Even a model's own preload
+        # table can point to unrelated materials. Start with local renderers only.
+        for asset in self.load(self.root, name):
+            bundle = self.bundle(asset)
+            if not bundle:
+                continue
+            for path, entry in bundle.m_Container:
+                if not model_path(self.key, path):
+                    continue
+                for ptr in references(bundle, entry):
+                    if ptr.m_FileID or not ptr.m_PathID:
+                        continue
+                    record = asset.objects.get(ptr.m_PathID)
+                    if record and record.type.name in ("SkinnedMeshRenderer", "MeshRenderer"):
+                        self.collect(record, "Character", path)
+        for kind in ("MeshRenderer", "SkinnedMeshRenderer"):
+            for ref, record in self.items[kind].items():
+                component = self.decode(record)
+                obj, info = self.renderer_info(component, "Character")
+                if EXTRA.search(info["path"]):
+                    continue
+                mesh_record = self.linked(self.renderer_mesh(obj, component), "Mesh")
+                if not mesh_record:
+                    continue
+                mesh = self.decode(mesh_record)
+                if EXTRA.search(mesh.m_Name):
+                    continue
+                self.collect(mesh_record, "Character")
+                ident = object_id(mesh)
+                self.paths[ident].update(self.paths[ref])
+                info["meshes"].append(identity(mesh))
+                self.instances[ident].append((info, component, None))
+        if not self.instances:
+            raise ValueError(f"No supported model renderers for {self.key}. Check the model paths")
+
+    def selected_meshes(self, body):
+        for ident, mesh, role, info, renderer, _, transform in super().selected_meshes(body):
+            if role not in ("Character", "Attachments"):
+                continue
+            # Resolve only the chosen instance, outfit, and actual submesh slots.
+            mats = self.renderer_materials(info, renderer.m_Materials[:len(mesh.m_SubMeshes)])
+            yield ident, mesh, role, info, renderer, mats, transform

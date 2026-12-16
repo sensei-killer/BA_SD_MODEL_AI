@@ -11,8 +11,8 @@ from unittest.mock import patch
 from PIL import Image
 
 from scripts.character_source import skin_weights
-from scripts.full_source import (FullSource, bc6h_dds, container_scope, displayed_outfit,
-                                 references, source_scope, unique_name)
+from scripts.full_source import (FullSource, ModelSource, bc6h_dds, container_scope, displayed_outfit,
+                                 model_path, references, source_scope, unique_name)
 
 
 class LibraryTests(unittest.TestCase):
@@ -29,6 +29,16 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(container_scope("sample", folder + "Model/Mesh.fbx", "Character"), "Character")
         self.assertIsNone(container_scope("sample", folder + "Model/Mesh.fbx", "Scene"))
         self.assertIsNone(container_scope("sample", "Assets/_MX/Characters/Sample_alt/x", "Character"))
+
+    def test_model_containers_exclude_other_families_and_presentation_assets(self):
+        folder = "Assets/_MX/Characters/Sample/Model/"
+        for filename in ("Sample_Mesh.FBX", "Sample_Halo.fbx", "Props/Flower.fbx", "Extra_Bag.fbx"):
+            self.assertTrue(model_path("sample", (folder + filename).replace("/", "\\")))
+        for filename in ("FX/Sample.fbx", "OL_Sample.fbx", "Sample_Outline.fbx", "Sample_EX01_Mesh.fbx",
+                         "Sample_CutIn.fbx", "Scene/Set.fbx", "Sample_Skill.fbx", "Props/Bag.mat"):
+            self.assertFalse(model_path("sample", folder + filename))
+        self.assertFalse(model_path("sample", "Assets/_MX/Characters/Sample_alt/Model/Sample_Mesh.fbx"))
+        self.assertFalse(model_path("sample", "Assets/_MX/Characters/Sample/Effect/Sample_Mesh.fbx"))
 
     def test_range_includes_main_asset_but_never_neighboring_entries(self):
         bundle = NS(m_PreloadTable=["unrelated", "image", "material", "other"])
@@ -101,6 +111,77 @@ class LibraryTests(unittest.TestCase):
         self.assertIsNone(self.source.linked(ref, "Mesh"))
         self.assertEqual(self.source.builtins, {"unity default resources:42"})
         self.assertFalse(self.source.used)
+
+
+class CharacterExportTests(unittest.TestCase):
+    """Make skipped materials and effects point at a deliberately missing bundle."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name)
+        (folder / "bundle_files.json").write_text("{}", encoding="utf-8")
+        self.source = ModelSource(folder, {}, folder, None, None)
+        self.asset = NS(name="CAB", objects={}, externals=[NS(name="NotInstalled")])
+        self.missing = NS(assetsfile=self.asset, m_FileID=1, m_PathID=404)
+        self.pointers = []
+
+    def add(self, kind, **fields):
+        number = len(self.asset.objects) + 1
+        reader = NS(assets_file=self.asset, type=NS(name=kind), path_id=number)
+        obj = NS(assets_file=self.asset, object_reader=reader, **fields)
+        reader.read = lambda: obj
+        self.asset.objects[number] = reader
+        return NS(assetsfile=self.asset, m_FileID=0, m_PathID=number)
+
+    def part(self, name, material, mesh_name=None, *, rigid=False):
+        mesh = self.add("Mesh", m_Name=mesh_name or name, m_SubMeshes=[1], m_BindPose=[], m_BoneNameHashes=[])
+        obj = self.add("GameObject", m_Name=name, m_IsActive=True, m_Component=[])
+        components = self.asset.objects[obj.m_PathID].read().m_Component
+        unit = NS(x=1, y=1, z=1, w=1)
+        transform = self.add("Transform", m_GameObject=obj, m_Father=NS(m_PathID=0),
+                             m_LocalPosition=unit, m_LocalRotation=unit, m_LocalScale=unit)
+        components.append(NS(component=transform))
+        fields = dict(m_GameObject=obj, m_Enabled=True, m_Materials=[material, self.missing])
+        if rigid:
+            components.append(NS(component=self.add("MeshFilter", m_Mesh=mesh)))
+            renderer = self.add("MeshRenderer", **fields)
+        else:
+            renderer = self.add("SkinnedMeshRenderer", m_Mesh=mesh, m_Bones=[], **fields)
+        self.pointers.append(renderer)
+
+    def test_only_selected_parts_resolve_materials_and_dependencies(self):
+        image = self.add("Texture2D", m_Name="Shared", m_Width=8, m_Height=8, m_TextureFormat=4)
+        slot = NS(m_Texture=image, m_Scale=NS(x=1, y=1), m_Offset=NS(x=0, y=0))
+        mat = self.add("Material", m_Name="Cloth", m_SavedProperties=NS(m_TexEnvs=[("_MainTex", slot)]))
+        self.part("Sample_Body", mat)
+        self.part("Sample_Body01", self.missing)
+        self.part("Sample_Body02", mat)
+        self.part("Sample_Halo", mat, rigid=True)
+        self.part("Satchel", mat)
+        self.part("Sample_Cutin_Chair", self.missing)
+        self.part("Emitter", self.missing, mesh_name="FX_Spark")
+        self.part("Duplicate", self.missing, mesh_name="OL_Sample_Body")
+        self.part("Scene_Wall", self.missing)
+        self.pointers.extend([self.missing, self.add("ParticleSystemRenderer"), self.pointers[0]])
+        entry = NS(asset=NS(m_FileID=0, m_PathID=0), preloadIndex=0, preloadSize=len(self.pointers))
+        path = "Assets/_MX/Characters/Sample/Model/Sample_Mesh.fbx"
+        self.add("AssetBundle", m_Container=[(path, entry), (path, entry)], m_PreloadTable=self.pointers)
+        with patch.object(self.source, "load", return_value=[self.asset]) as load:
+            result = self.source.read("sample", "chosen.bundle", "Sample_Body02", files_only=True)
+            load.assert_called_once_with(self.source.root, "chosen.bundle")
+        self.assertEqual(result["mode"], "character")
+        self.assertEqual(result["images"], ["textures/Character/Shared.png"])
+        self.assertEqual([m["name"] for m in result["materials"]], ["Cloth"])
+        catalog = self.source.library
+        self.assertEqual(catalog["displayed_body"], "Sample_Body02")
+        self.assertEqual({m["name"]: m["group"] for m in catalog["meshes"]},
+                         {"Sample_Halo": "Character", "Sample_Body": "Character",
+                          "Sample_Body02": "Character", "Satchel": "Attachments"})
+        self.assertEqual(len(catalog["renderers"]), 4)
+        self.assertTrue(all(r["materials"] == ["Cloth"] for r in catalog["renderers"]))
+        self.assertTrue(all(m["paths"] == [path] for m in catalog["meshes"]))
+        self.assertFalse(self.source.warnings)
 
 
 if __name__ == "__main__":

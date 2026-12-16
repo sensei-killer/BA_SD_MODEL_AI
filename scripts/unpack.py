@@ -174,19 +174,24 @@ def main(argv=None):
     parser.add_argument("--preload", type=Path, help="Optional folder of shared bundles")
     parser.add_argument("--blender", help="Blender executable for reference extraction")
     parser.add_argument("--body", help="Numbered body part to include when several outfits share a mesh bundle")
-    parser.add_argument("--full", action="store_true",
-                        help="Collect the source library, including effect maps, and export a character FBX")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--full", dest="scope", action="store_const", const="full",
+                       help="Also collect other outfits, outlines, effects, and scene assets in Blender")
+    scope.add_argument("--study-only", dest="scope", action="store_const", const="study",
+                       help="Extract only the core turnaround parts and their preview maps, without FBX")
+    parser.set_defaults(scope="character")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", type=Path, help="Write a new, optional TSV cross-reference")
     mode.add_argument("--files", action="store_true", help="Print the verified source file list only")
-    mode.add_argument("--out", type=Path, help="Extract a Blender reference to a new directory")
+    mode.add_argument("--out", type=Path,
+                      help="Save the character and attachments as Blender and FBX files in a new directory")
     args = parser.parse_args(argv)
     if bool(args.name) == bool(args.table):
         parser.error("Provide a name or --table PATH")
     if args.body and not (args.out or args.files):
         parser.error("--body requires --out or --files")
-    if args.full and not (args.out or args.files):
-        parser.error("--full requires --out or --files")
+    if args.scope != "character" and not (args.out or args.files):
+        parser.error("--full and --study-only require --out or --files")
     if args.out and (args.out.exists() or args.out.is_symlink()):
         raise FileExistsError("Output exists. Use the existing reference or choose a new directory")
     if args.table and (args.table.exists() or args.table.is_symlink()):
@@ -232,17 +237,15 @@ def main(argv=None):
     blender = args.blender or cfg.get("blender") or "blender"
     if args.out and not shutil.which(blender):
         raise ValueError("Pass --blender with the path to Blender")
-    if args.full:
-        if __package__:
-            from .full_source import FullSource as Reader
-        else:
-            from full_source import FullSource as Reader
-    elif __package__:
-        from .character_source import CharacterSource as Reader
+    if __package__:
+        from .character_source import CharacterSource
+        from .full_source import FullSource, ModelSource
     else:
-        from character_source import CharacterSource as Reader
+        from character_source import CharacterSource
+        from full_source import FullSource, ModelSource
 
-    reader = Reader(index.parent, rows, root, preload, source_path)
+    readers = {"study": CharacterSource, "full": FullSource, "character": ModelSource}
+    reader = readers[args.scope](index.parent, rows, root, preload, source_path)
     character = reader.read(key, name, body=args.body, files_only=args.files)
     if args.files:
         print(json.dumps({"key": key, "files": [str(p) for p in reader.used],
@@ -264,12 +267,11 @@ def main(argv=None):
         blend = stage / (key + ".blend")
         if result.returncode or not blend.is_file():
             raise ValueError("Blender reference import failed. " + result.stdout[-1400:])
-        report = {"key": key, "files": [p.name for p in reader.used],
+        report = {"key": key, "mode": args.scope, "files": [p.name for p in reader.used],
                   "textures": list(reader.textures), "warnings": reader.warnings,
                   "objects": [item["name"] for item in character["meshes"]],
                   "bones": len(character["bones"]), "blend": blend.name}
-        if args.full:
-            report["mode"] = "full"
+        if args.scope != "study":
             report["fbx"] = read_json(stage / "fbx.json")
             (stage / "fbx.json").unlink()
             if not (stage / (key + ".fbx")).is_file() or not report["fbx"].get("reimported"):
@@ -283,7 +285,7 @@ def main(argv=None):
         stage.rename(output)
     print(json.dumps({"key": key, "reference": str(output / blend.name),
                       **({"fbx": str(output / (key + ".fbx")), "meshes": len(report["objects"])}
-                         if args.full else {}),
+                         if "fbx" in report else {}),
                       "textures": len(reader.textures), "bones": report["bones"],
                       "warnings": reader.warnings}, ensure_ascii=False))
 

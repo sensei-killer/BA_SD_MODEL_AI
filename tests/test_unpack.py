@@ -1,6 +1,6 @@
 """Lookup and pointer checks with synthetic records. No game or UnityPy required."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from scripts import unpack
 from scripts.character_source import CharacterSource, select_parts
+from scripts.full_source import FullSource, ModelSource
 
 
 def bundle(key, tag="001"):
@@ -92,7 +93,8 @@ class LocalIndexTests(unittest.TestCase):
         return stream.getvalue()
 
     def test_lookup_reads_only_selected_file_and_needs_no_extractor(self):
-        with patch.object(CharacterSource, "read", side_effect=AssertionError):
+        with patch.object(CharacterSource, "read", side_effect=AssertionError), \
+                patch.object(FullSource, "read", side_effect=AssertionError):
             self.assertEqual(json.loads(self.invoke("Demo")),
                              {"key": "sample_original", "mesh": self.name, "file_checked": True})
         with self.assertRaisesRegex(ValueError, "Missing local bundle"):
@@ -176,10 +178,21 @@ class LocalIndexTests(unittest.TestCase):
                 unpack.source_path(self.root, name)
         self.assertEqual(self.file.read_bytes(), b"test")
 
+    def test_export_modes_are_explicit_and_apply_to_file_lists(self):
+        (self.index / "bundle_files.json").write_text("{}", encoding="utf-8")
+        for flags, reader in (([], ModelSource), (["--full"], FullSource), (["--study-only"], CharacterSource)):
+            with self.subTest(flags=flags), patch.object(reader, "read", autospec=True) as read:
+                self.invoke("Demo", *flags, "--files", "--body", "Sample_Body02")
+                self.assertIs(type(read.call_args.args[0]), reader)
+                self.assertEqual(read.call_args.kwargs, {"body": "Sample_Body02", "files_only": True})
+        for flags in [["--full"], ["--study-only"], ["--full", "--study-only", "--files"]]:
+            with self.subTest(flags=flags), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.invoke("Demo", *flags)
+
     def test_failed_blender_import_leaves_no_partial_output(self):
         destination = self.home / "out"
         (self.index / "bundle_files.json").write_text("{}", encoding="utf-8")
-        with patch.object(CharacterSource, "read", return_value={"meshes": [], "bones": {}}), \
+        with patch.object(ModelSource, "read", return_value={"meshes": [], "bones": {}}), \
                 patch("scripts.unpack.shutil.which", return_value="blender"), \
                 patch("scripts.unpack.subprocess.run", return_value=NS(returncode=1, stdout="failed")):
             with self.assertRaisesRegex(ValueError, "Blender reference import failed"):

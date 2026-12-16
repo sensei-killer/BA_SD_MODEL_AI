@@ -182,6 +182,7 @@ def frame_reference(objects):
 
 
 def load_library(data, folder, cache):
+    keep_unused = data.get("mode") != "character"
     groups = {}
     for name in dict.fromkeys(m["group"] for m in data["meshes"]):
         col = bpy.data.collections.new(name)
@@ -192,13 +193,35 @@ def load_library(data, folder, cache):
             col.hide_render = True
     for info in data["materials"]:
         mat = material(info, folder, cache)
-        mat.use_fake_user = True
+        mat.use_fake_user = keep_unused
         mat["source"] = info["source"]
         mat["texture_slots"] = json.dumps(info["slots"])
-    for filename in data["images"]:
-        image = local_image(folder, filename)
-        image.use_fake_user = True
+    if keep_unused:
+        for filename in data["images"]:
+            local_image(folder, filename).use_fake_user = True
     return groups
+
+
+def check_character(data):
+    """Reject hidden parts and unassigned resources in a reopened character file."""
+    meshes = {part["name"]: part["group"] for part in data["meshes"]}
+    groups = set(meshes.values())
+    if not groups <= VISIBLE_GROUPS or set(bpy.data.collections.keys()) != groups:
+        raise ValueError("Unexpected character collections")
+    if set(bpy.data.objects.keys()) != set(meshes) | {data["key"]} or len(bpy.data.meshes) != len(meshes):
+        raise ValueError("Unexpected character objects")
+    used = set()
+    for name, group in meshes.items():
+        obj = bpy.data.objects[name]
+        if (not obj.visible_get() or obj.hide_render or obj.get("group") != group
+                or obj.users_collection != (bpy.data.collections[group],)):
+            raise ValueError(f"Unexpected character placement: {name}")
+        used.update(m for m in obj.data.materials if m)
+    if used != set(bpy.data.materials):
+        raise ValueError("Unassigned character materials")
+    images = {node.image for mat in used for node in mat.node_tree.nodes if node.type == "TEX_IMAGE"}
+    if images != {img for img in bpy.data.images if img.source == "FILE"}:
+        raise ValueError("Unassigned character textures")
 
 
 def export_character(data, folder):
@@ -259,11 +282,12 @@ def main():
     rig = make_rig(data)
     cache = {}
     archive = data.get("archive", False)
+    character = data.get("mode") == "character"
     groups = load_library(data, folder, cache) if archive else {}
     objects = [make_mesh(part, rig, folder, cache, groups.get(part.get("group"))) for part in data["meshes"]]
     bpy.context.view_layer.update()
     primary = [obj for obj in objects if not archive or obj.get("group") == "Character"]
-    frame_reference(primary or objects)
+    frame_reference(objects if character else primary or objects)
     for image in bpy.data.images:
         if image.source == "FILE":
             image.pack()
@@ -275,7 +299,8 @@ def main():
     scene["reference"] = "Static base-color preview. Game shaders and animation are not included."
     if archive:
         scene["character_library"] = True
-        scene["library"] = "Show hidden collections to inspect other parts. See assets.json for placements and maps."
+        scope = "Character and attachments." if character else "Show hidden collections to inspect other parts."
+        scene["library"] = scope + " See assets.json for placements and maps."
     path = folder / (data["key"] + ".blend")
     bpy.ops.wm.save_as_mainfile(filepath=str(path), relative_remap=False)
     bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
@@ -298,6 +323,8 @@ def main():
             raise ValueError(f"Texture list changed on reopen: {sorted(set(data['images']) ^ present)[:8]}")
         if len(bpy.data.materials) != len(data["materials"]):
             raise ValueError("Material list changed on reopen")
+        if character:
+            check_character(data)
         result["fbx"] = export_character(data, folder)
         (folder / "fbx.json").write_text(json.dumps(result["fbx"], indent=2), encoding="utf-8")
     print("RESULT", json.dumps(result))
