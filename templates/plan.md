@@ -1,0 +1,36 @@
+# Production plan for [character and outfit]
+
+*The agent completes this page. Replace every bracketed prompt. Link to local evidence so the reviewer can decide without opening a 3D editor.*
+
+**Revision** [ID]
+
+**Goal** [New character or outfit, desired look, intended use, and delivery formats]
+
+## Visual proposal
+
+[Show the design, identity reference, and matched flat-color and shaded turnarounds. Include a short comparison of draft meshes if available. Label any missing or deferred evidence.]
+
+| Decision | Proposed solution | Evidence or uncertainty |
+| --- | --- | --- |
+| Preserve | [Face landmarks, silhouette, rig, expressions] | [Source and comparison] |
+| Change | [Outfit, hair, accessories, materials] | [Design detail] |
+| Infer | [Hidden back, overlaps, unresolved colors] | [Reason and fallback] |
+| Resolve | [Most important conflict between references] | [Which source wins and why] |
+
+## Build targets
+
+| Target | Proposed value or range | Source and verification |
+| --- | --- | --- |
+| Scale and proportions | [Units, body height, head ratio] | [Measurement and overlays] |
+| Mesh | [Triangle budget by part and total] | [Comparable models and count method] |
+| Textures | [Maps, sizes, UV and alpha rules] | [Material samples and UV checks] |
+| Rig | [Skeleton, rest pose, limits, expressions] | [Reference and pose tests] |
+| Export | [Axes, scale, target application] | [Clean import test] |
+
+## Execution and approval
+
+[State the recommended route, services already used, data that would leave the workspace, remaining cost ceiling, local fallback, deliverables, and any real limitations. Use zero for a local-only job. Name any extra permission separately.]
+
+**Decision requested**
+
+Approve this revision for autonomous production through verification and delivery, or describe changes. Approval covers only the listed scope and permissions.

@@ -1,0 +1,37 @@
+# Acceptance checks
+
+The agent runs these checks, fixes failures, and repeats affected tests. Use the limits in the approved plan. Record actual measurements alongside targets. In the absence of a target, report the observation and its effect instead of inventing a passing threshold.
+
+## Evidence to keep
+
+| Area | Check | Evidence |
+| --- | --- | --- |
+| Identity | Compare the approved face, head-to-body ratio, and protected features in the same pose and projection. | Front and side overlays, close-up, measured landmark differences |
+| Design | Check silhouette, colors, front-to-back continuity, accessory counts, and left/right placement. | Flat and shaded three-view sheets, plus a three-quarter render |
+| Geometry | Measure final triangulated counts by part. Inspect open boundaries, unintended internal faces, normals, intersections, loose geometry, and joint loops. | Counts and wireframe views, including any intentional open shells |
+| UVs | Check missing UVs, unintended overlap, distortion, texel density, seams, and padding at target resolution. | UV overlay, checker render, and documented exceptions |
+| Textures | Reopen without source folders. Check image links, color treatment, masks, alpha edges, and painted detail at gameplay size. | Material list, atlas sizes, close-up and small preview |
+| Rig | Compare bone names, hierarchy, rest pose, scale, and binding against the plan. Find unweighted vertices, stray assignments, unnormalized weights, and excess influences. | Skeleton comparison, counts, and worst affected regions |
+| Deformation | Inspect shoulders raised, elbows and knees bent, hips flexed, head turned, and supported expressions. Check hair, sleeves, skirt, and attached parts for collapse or clipping. | Front, side, and three-quarter pose renders |
+| Export | Open the saved Blender file and import the FBX in a separate clean scene. Compare transforms, orientation, scale, geometry, UVs, materials, rig, and poses. Run target-engine checks if required. | Import log, comparison images, and named software versions |
+
+Use **pass**, **fail**, **untested**, or **not applicable** for each result. Explain every exception. A clean Blender import does not establish engine compatibility. A successful export command alone does not establish that the exported asset works.
+
+## Delivery package
+
+```text
+delivery/
+  character.blend
+  character.fbx
+  textures/
+  previews/
+    flat.png
+    shaded.png
+    wireframe.png
+    poses.png
+  report.md
+```
+
+Include any additional approved formats and dependencies. Use portable paths. Keep draft meshes, source references, hidden construction objects, and unrelated scene data out of the package.
+
+In `report.md`, identify the approved plan, tool versions, each check's target and actual result, evidence paths, fixes, and remaining limitations. Verify the package from a fresh location. If a required check fails or remains untested, mark the delivery incomplete and explain the specific blocker. Report a complete delivery only when every required check passes.

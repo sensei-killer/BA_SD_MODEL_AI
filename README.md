@@ -1,0 +1,39 @@
+# BA SD Model AI
+
+A production guide and local preparation tools for AI agents building super-deformed (SD) characters in the style of Blue Archive.
+
+**Give the agent a design. Review one plan. Get an editable, tested character.** The agent owns the work in between, including finding references, preparing turnarounds, and fixing export problems.
+
+## Start a project
+
+Have your agent clone this repository into its workspace. Point it at the design and any folders it may use. The files can stay where they are. No skill installation, naming scheme, or hand-built reference sheet is required.
+
+> Read AGENTS.md and follow the production guide. Make a new outfit for the character in my design. Use the references in my project folder. Preserve the face and proportions. Prepare the references yourself, bring me one plan, and wait for approval. Once I approve, finish and verify the model without asking me to review each step.
+
+For an original character, replace the outfit instruction with a description of the new character. Mention a target rig, engine, or budget only if it matters. A design alone is enough to **start**. Exact compatibility with a particular asset requires evidence from that asset.
+
+## What the agent does
+
+| Before approval | After approval |
+| --- | --- |
+| Inspect available files and identify the character and relevant examples. | Build the mesh, UVs, textures, materials, skeleton, and skin weights. |
+| Render the base, prepare matched flat-color and shaded views, and evaluate optional 3D drafts. | Compare against references, test deformations, fix defects, and recheck affected outputs. |
+| Present one plan with the images, tradeoffs, measurable targets, and any costs. | Deliver a working Blender file, FBX, textures, review images, and a verification report. |
+
+The person commissioning the model should not have to open Blender, split images, operate generation sites, or organize the project for the agent. External services are optional. A local workflow must remain available.
+
+## Read in order
+
+1. [Agent instructions](AGENTS.md) define the approval boundary and how to work independently.
+2. [Production guide](docs/production.md) covers reference selection, cameras, image generation, modeling, and delivery.
+3. [Plan template](templates/plan.md) is filled in by the agent and reviewed once by the user.
+4. [Acceptance checks](docs/acceptance.md) specify what counts as a finished asset.
+5. [Local tools](docs/tools.md) explain the inventory and turnaround commands.
+
+## Implementation status
+
+The local tools inventory files, measure Blender and FBX references, render matched flat and shaded views in Blender, check their silhouettes, and assemble or split 16:9 sheets.
+
+The agent still selects the right outfit, verifies the face and materials, and builds the final asset. The tools do not include hosted image or 3D generation clients. They render an existing model. Creating a new design requires a separate image tool or artwork by the agent.
+
+This is an independent project. Examples and targets come from the supplied references. No game assets or official production specifications are included. See [LICENSE](LICENSE) for the repository license.
