@@ -35,6 +35,44 @@ for name, position, color in [
 bpy.ops.wm.save_as_mainfile(filepath=str(folder / "fixture.blend"))
 bpy.ops.export_scene.fbx(filepath=str(folder / "fixture.fbx"), bake_anim=False)
 print("RESULT", len(bpy.data.meshes))
+
+# Check the landmark reader on an offset synthetic rig without saving any game assets.
+sys.path.insert(0, sys.argv[-2])
+from blender_study import turnaround_landmarks
+
+bpy.ops.object.armature_add(enter_editmode=True, location=(1, 2, 3))
+rig = bpy.context.object
+for side, sign in (("L", 1), ("R", -1)):
+    for key, z in (("Foot", .1), ("Calf", .4), ("Thigh", .7), ("Hand", .9),
+                   ("Forearm", 1.0), ("UpperArm", 1.2)):
+        bone = rig.data.edit_bones.new(f"Bip001 {side} {key}")
+        bone.head = (.12 * sign, 0, z)
+        bone.tail = (.12 * sign, 0, z + .08)
+bpy.ops.object.mode_set(mode="OBJECT")
+mesh = bpy.data.meshes.new("Landmark fixture")
+mesh.from_pydata([(-.1, 0, 0), (.1, 0, 0), (-.6, 0, .8), (.6, 0, .8),
+                  (-.1, 0, 1.5), (.1, 0, 1.5), (0, 0, 1.3),
+                  (0, 0, 2), (.4, 0, 2.2), (-.2, 0, 1.8)], [],
+                 [(0, 1, 3, 2), (4, 5, 6), (7, 8, 9)])
+obj = bpy.data.objects.new("Landmark fixture", mesh)
+bpy.context.scene.collection.objects.link(obj)
+obj.parent = rig
+obj.modifiers.new(name="Skin", type="ARMATURE").object = rig
+for i, suffix in enumerate(("Body", "Face", "Hair")):
+    mesh.materials.append(bpy.data.materials.new("Guide_" + suffix))
+    mesh.polygons[i].material_index = i
+for i, name in enumerate(("R Foot", "L Foot", "R Finger0", "L Finger0", "Xtra_eyeR", "Xtra_eyeL")):
+    obj.vertex_groups.new(name="Bip001 " + name).add([i], 1, "REPLACE")
+bpy.context.view_layer.update()
+marks = turnaround_landmarks([obj], bpy.context.evaluated_depsgraph_get(), "-Y")
+assert marks is not None
+assert all(abs(a - b) < 1e-5 for a, b in zip(marks["origin"], (1, 2, 3)))
+assert abs(marks["span"] - 1.2) < 1e-5
+for key, value in (("crown", 2), ("eyes", 1.5), ("chin", 1.3), ("knee", .4), ("fingertips", .8)):
+    assert abs(marks["heights"][key] - value) < 1e-5, key
+obj.vertex_groups.clear()
+bpy.context.view_layer.update()
+assert turnaround_landmarks([obj], bpy.context.evaluated_depsgraph_get(), "-Y") is None
 """
 
 
@@ -44,7 +82,8 @@ def run(blender):
         script = folder / "make_fixture.py"
         script.write_text(FIXTURE, encoding="utf-8")
         subprocess.run([blender, "-b", "--factory-startup", "--disable-autoexec",
-                        "--python-exit-code", "1", "-P", str(script), "--", str(folder)], check=True)
+                        "--python-exit-code", "1", "-P", str(script), "--",
+                        str(ROOT / "scripts"), str(folder)], check=True)
         for component in ("Hair", "Body"):
             stem = folder / f"fixture_{component}"
             Image.new("RGB", (64, 64), "gray").save(stem.with_suffix(".png"))
@@ -69,6 +108,7 @@ def run(blender):
                            check=True)
             info = json.loads((result / "study.json").read_text(encoding="utf-8"))
             assert set(info["selected"]) == {"Main", "Marker"}
+            assert "landmarks" not in info
             assert info["shading"]["style"] == "figure"
             assert set(info["shading"]["automatic_maps"]) == {"hair_mask", "hair_spec", "body_mask"}
             assert info["camera"]["views"]["left"]["location"][0] > 0

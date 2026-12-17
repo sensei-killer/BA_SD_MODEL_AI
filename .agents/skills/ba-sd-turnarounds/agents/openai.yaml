@@ -1,0 +1,3 @@
+interface:
+  display_name: "BA SD Turnarounds"
+  short_description: "Match SD character sheets to measured game proportions"

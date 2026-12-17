@@ -4,6 +4,7 @@
 
 - **Design.** Check silhouettes, accessory size, and left/right placement against the latest annotations and original front and back views. Treat generated images and meshes as secondary references.
 - **Game references.** Inspect a comparable Blue Archive mesh first. Name the reference, explain how it solves the problem, and state what to adapt. Check another model when needed. Label any assumptions.
+- **Proportions.** Use the [measured turnaround](../.agents/skills/ba-sd-turnarounds/SKILL.md) to check the head, body and limbs before generation and again on the resting rig after export.
 - **Topology.** Compare edge flow, face area, and joint loops by region. Use geometry for silhouettes, connections, and deformation. Paint shallow folds and prints.
 - **UVs.** Allow overlap within solid swatches. Unwrap lettering and fly stitching separately. If a line looks wrong, compare the untextured mesh with the unlit base color.
 - **Motion.** Test for clipping in motion. Retest fixes in the reported pose and camera view. Never hide parts or change the source rig to mask defects.

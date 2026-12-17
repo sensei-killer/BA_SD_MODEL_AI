@@ -177,6 +177,33 @@ Pass `--no-auto-maps` to skip discovery. Manual overrides take the path to a ver
 
 Run the optional Blender smoke test with `python tests/blender_smoke.py --blender blender`. It builds a temporary scene and checks both treatments, atlas discovery, file integrity, and image alignment.
 
+## Proportion guides
+
+Use the [turnaround skill](../.agents/skills/ba-sd-turnarounds/SKILL.md) with one neutral, verified study. Leave out separate props and effects. Keep all output paths private and choose a new directory for each run.
+
+```sh
+python scripts/turnaround.py build work/example/final work/example/guide
+python scripts/turnaround.py check work/example/guide/targets.json work/example/flat.png work/example/flat-review --marks work/example/flat-marks.json
+python scripts/turnaround.py check work/example/guide/targets.json work/example/shaded.png work/example/shaded-review
+```
+
+- **Build** uses the study camera and ankle midpoint to align all three views on white. Use `game-scale.png` as the pose and scale input. Check `overlay.png` privately before adapting `proportions.txt` for the prompt. Save `targets.json` with the job. The default `--height 0.75 --sole 0.90` reserves 15% above the main crown and 10% below the feet. Adjust framing for all views together. Use a width of at least 480 pixels, divisible by 48.
+- **Landmarks** in `study.json` are estimates for one compatible Bip001 rig in the rendered pose. Verify eye groups, chin, central hair strip, footwear and fingertips visually. A hat can hide the actual crown. For unsupported rigs or a bad estimate, pass `--landmarks file.json` with verified measurements in the same world units as the camera. The minimal format below uses fictional values. Optional paired joint coordinates use world XYZ in left, right order under `joints`. Keep source measurements and any revised character targets in separate files.
+
+```json
+{"origin":[0,0,0],"heights":{"crown":2,"eyes":1.5,"chin":1.3,"fingertips":0.8},"span":1.2}
+```
+
+Here `origin` is the point on the ground below the ankle midpoint. Heights run up from the soles. Span is the horizontal distance between the outer fingertips. Include measured shoulder, elbow, wrist, hip, knee and ankle heights when available.
+
+- **Check** draws the targets on a copy of a 16:9 sheet without fitting individual panels. Optionally supply visible measurements in pixels from the top of that sheet. Only `span` is a width and applies only to front and back. Use separate marks for each image, especially when resolution changes.
+
+```json
+{"front":{"crown":80,"eyes":210,"chin":250,"sole":490,"span":282},"left":{"sole":490},"back":{"sole":490}}
+```
+
+Read `comparison.json` and inspect the overlay. Positive drift means higher or wider. `drift_pct_height` compares the fixed canvas as a percentage of target body height. With both soles and crown marked, `proportion_diff_pp` compares body ratios in percentage points. If only the framing changed, correct the framing and leave the body alone. Missing observations remain unverified. The tool does not recognize anatomy in generated images or decide acceptance. Check the artwork, camera direction, actual rig, limb thickness and intentional proportion changes before continuing.
+
 ## Split
 
 Expect one row ordered **front, character's left, back**. Confirm the order visually. The default looks for clear vertical gutters near the thirds of a transparent or plain background. It saves full-height, lossless PNG crops and a `layout.json` with the source size and cut positions. It never discards columns. Unequal crops are expected when the gutters are off-center.

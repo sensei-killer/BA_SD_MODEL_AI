@@ -21,7 +21,7 @@ Place `gemini.web.json` beside the job's private `refs/`, `prompts/`, `sheets/`,
 {
   "ratio": "16:9",
   "steps": [
-    {"id": "01-base-color", "inputs": ["refs/design.png", "refs/pose.png"]},
+    {"id": "01-base-color", "inputs": ["refs/design.png", "refs/game-scale.png"]},
     {"id": "02-matcap", "inputs": ["@01-base-color", "refs/finish.png"]}
   ]
 }
@@ -29,6 +29,7 @@ Place `gemini.web.json` beside the job's private `refs/`, `prompts/`, `sheets/`,
 
 Each step needs one UTF-8 prompt containing the requested ratio. Use `prompts/01-base-color.txt` and `prompts/02-matcap.txt`. A single `.en.txt` or `.zh.txt` file also works. Multiple matching files are ambiguous. Use distinct filenames even when the extensions differ. The web interface may show a JPEG preview for a PNG.
 
+- Prepare [the proportion guide](../../docs/tools.md#proportion-guides) first. Use the clean game sheet as the second input for flat color. Keep the marked overlay local. Check the flat sheet against the measurements before saving it as a parent. Check the material edit against the same measurements and its parent.
 - Use `refs/` for approved inputs. Use `@id` for an earlier step's reviewed sheet in `sheets/`. References are ordered. A new chat always receives the specified files, including the parent for an edit.
 - Use single-frame PNG, JPEG, or WebP images. The local check verifies format, duplicates, dependencies, and sheet dimensions. It permits 1% relative aspect ratio variation for rounding.
 - Keep every original download. Inspect its full resolution, orientation, silhouette, and palette. Copy or save a verified version as `sheets/<id>.<ext>` before another step references it. The raw download alone cannot make a step eligible.

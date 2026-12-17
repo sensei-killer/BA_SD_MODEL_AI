@@ -36,10 +36,13 @@ The person commissioning the model should not have to open Blender, split images
 4. [Plan template](templates/plan.md) records the choices the user reviews once.
 5. [Acceptance checks](docs/acceptance.md) specify what counts as a finished asset.
 6. [Local tools](docs/tools.md) cover optional character lookup, inventory, and turnarounds.
+7. The [turnaround skill](.agents/skills/ba-sd-turnarounds/SKILL.md) lives in this checkout. Agents can read it directly before image generation.
 
 ## Implementation status
 
 The local tools inventory files, measure Blender and FBX references, render matched flat and shaded views in Blender, check their silhouettes, and assemble or split 16:9 sheets.
+
+The [proportion tools](docs/tools.md#proportion-guides) turn a measured game reference into a clean pose sheet and a separate review overlay. Compare both generated sheets with the original scale. Matching outlines alone can miss a small head or misplaced eyes.
 
 The [default shaded preview](docs/tools.md#material-settings) has the finish of a painted figure. Soft highlights follow the hair, matte cloth retains its folds, and nearby parts cast short contact shadows. Keep the flat version for color sampling. Use the shaded version to judge form.
 

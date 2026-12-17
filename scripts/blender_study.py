@@ -84,6 +84,74 @@ def measure(obj, graph):
         evaluated.to_mesh_clear()
 
 
+def turnaround_landmarks(objects, graph, front):
+    """Offer measurements only for a single recognizable game rig in the rendered pose."""
+    rigs = {obj.find_armature() for obj in objects} - {None}
+    if len(rigs) != 1:
+        return None
+    arm = rigs.pop().evaluated_get(graph)
+    joint_names = {"shoulder": "UpperArm", "elbow": "Forearm", "wrist": "Hand",
+                   "hip": "Thigh", "knee": "Calf", "ankle": "Foot"}
+    joints = {}
+    for key, name in joint_names.items():
+        pair = [arm.pose.bones.get(f"Bip001 {side} {name}") for side in ("L", "R")]
+        if not all(pair):
+            return None
+        joints[key] = [arm.matrix_world @ b.head for b in pair]
+    axis = (joints["ankle"][0] + joints["ankle"][1]) * 0.5
+    across = UP.cross(Vector(AXES[front]))
+    foot, fingers, eyes, face, hair = [], [], [], [], []
+    for obj in objects:
+        ev = obj.evaluated_get(graph)
+        mesh = ev.to_mesh(preserve_all_data_layers=True, depsgraph=graph)
+        try:
+            groups = {g.index: g.name for g in ev.vertex_groups}
+            slots = [slot.material.name.lower() if slot.material else "" for slot in ev.material_slots]
+            points = [ev.matrix_world @ v.co for v in mesh.vertices]
+            for v, point in zip(mesh.vertices, points):
+                link = max(v.groups, key=lambda g: g.weight, default=None)
+                if link is None or link.weight <= 0:
+                    continue
+                group = groups.get(link.group, "")
+                if group.startswith(("Bip001 L Foot", "Bip001 R Foot", "Bip001 L Toe", "Bip001 R Toe")):
+                    foot.append(point.z)
+                elif group.startswith(("Bip001 L Finger", "Bip001 R Finger")):
+                    fingers.append(point)
+                elif group in {"Bip001 Xtra_eyeL", "Bip001 Xtra_eyeR"}:
+                    eyes.append(point.z)
+            for poly in mesh.polygons:
+                if poly.material_index >= len(slots):
+                    continue
+                name = slots[poly.material_index]
+                if name.endswith("_face"):
+                    face.extend(points[i].z for i in poly.vertices)
+                elif name.endswith("_hair"):
+                    hair.extend(points[i] for i in poly.vertices)
+        finally:
+            ev.to_mesh_clear()
+    if not foot or not face or not hair or not fingers or not eyes:
+        return None
+    floor = min(foot)
+    chin = min(face) - floor
+    band = chin * 0.08
+    cap = [p.z - floor for p in hair if abs((p - axis).dot(across)) < band]
+    if not cap:
+        return None
+    heights = {k: (a.z + b.z) * 0.5 - floor for k, (a, b) in joints.items()}
+    sides = [p.dot(across) for p in fingers]
+    if min(sides) >= axis.dot(across) or max(sides) <= axis.dot(across):
+        return None
+    heights.update(crown=max(cap), eyes=(min(eyes) + max(eyes)) * 0.5 - floor,
+                   chin=chin, fingertips=min(p.z for p in fingers) - floor)
+    return {"origin": [axis.x, axis.y, floor], "heights": heights,
+            "span": max(sides) - min(sides),
+            "joints": {k: [list(a), list(b)] for k, (a, b) in joints.items()},
+            "method": "Estimated from the rendered pose. Axis at ankle midpoint. Sole and fingers "
+                      "use dominant skin groups. Crown uses a central hair strip. Chin uses the "
+                      "bottom of the face material. Eye height uses iris group bounds. "
+                      "Check the overlay for ornaments, unusual poses and occlusion."}
+
+
 def material_info(mat):
     images = []
     if mat and mat.node_tree:
@@ -295,6 +363,9 @@ def main():
         raise ValueError("No visible mesh matches the selection")
     out.mkdir(parents=True)
     if not args.inspect_only:
+        marks = turnaround_landmarks(selected, graph, axis)
+        if marks:
+            report["landmarks"] = marks
         scene, previews, center, size = build_scene(selected, graph, args.width, args.samples,
                                                     report["warnings"])
         roles = {name: choose_role(name, rules) for name in previews} if args.shading == "figure" else {}

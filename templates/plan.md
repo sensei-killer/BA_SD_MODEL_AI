@@ -22,7 +22,7 @@
 
 | Target | Proposed value or range | Source and verification |
 | --- | --- | --- |
-| Scale and proportions | [Units, body height, head ratio] | [Measurement and overlays] |
+| Scale and proportions | [Sole to main crown, head ratio, eye line, chin, reach and leg profile] | [Game reference, both overlays, residual drift and intentional changes] |
 | Mesh | [Triangle budget by part and total] | [Comparable models and count method] |
 | Textures | [Maps, sizes, UV and alpha rules] | [Material samples and UV checks] |
 | Rig | [Skeleton, rest pose, limits, expressions] | [Reference and pose tests] |

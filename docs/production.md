@@ -30,7 +30,8 @@ If only a design is available, infer a provisional base from the design and any 
 | What is new? | Approved design and written brief | Follow the outfit, accessories, layering, and intentional asymmetry. Preserve the wearer's left and right. |
 | How should it be built? | Permitted game models with similar construction | Apply the [modeling rules](modeling.md). Identify the reference part, how it works, and what needs to change. |
 | What color is it? | Approved flat-color views and source swatches | Use the design to resolve color drift. Keep generated lighting out of the base color. |
-| What is the shape? | Aligned shaded views and silhouettes | Check side depth and rear construction against the design. |
+| What sets the proportions? | One measured game model and any intentional design changes | Preserve joint placement, head size and limb proportions. Check the fit against a shared body when available. |
+| What sets the outfit shape? | Design, aligned shaded views and silhouettes | Check side depth and rear construction against the design. |
 | What is hidden? | Several views, then optional generated geometry | Treat the generated FBX as a spatial hypothesis. Record guesses about unseen surfaces. |
 
 For an outfit, establish a preservation list and a change list. Record face and body landmarks in a common pose. Compare the eye line, chin, head width, shoulder width, and body height in normalized image coordinates. Preserve the source rig and expression behavior when compatibility is required and reuse is permitted.
@@ -43,9 +44,9 @@ Choose comparable characters by proportions, outfit complexity, and intended use
 
 1. Run the [model study](tools.md#study) on a working copy or open a clean Blender scene. Resolve missing textures from nearby files. Inspect color, mask, and alpha channels before assigning them. Look for alternate bodies, overlapping costumes, and cutscene props. Compare low-resolution previews of plausible sets and render only one outfit. Keep a neutral pose with visible hands and separated limbs.
 2. Use orthographic cameras. Define front by the face and **left by the character's anatomical left**. The left camera looks at the character's left side. Confirm orientation with an asymmetric feature. Record camera transforms, pose, scale, and ground line.
-3. Center the same body axis in all views. Fit the largest projected extent across all three cameras, including hair and floating accessories. Leave visible clearance, use one scale, and align the feet. Do not independently zoom each view.
+3. Center the same body axis in all views. Fit the largest projected extent across all three cameras. Allow room for worn details. Exclude separate props and floating parts from the scale guide. Leave visible clearance, use one scale, and align the feet. Do not independently zoom each view.
 4. Use a 16:9 canvas with three equal columns in the order **front, left, back**. A convenient default is 3072 x 1728 with three 1024 x 1728 panels. Keep labels, dividers, extra poses, and background shadows off the generation inputs.
-5. Render the base character and prepare missing views. Label each input by purpose. Use the approved character for identity and proportions, a generic mannequin for fit, and the new design for clothing. Use an authorized image service such as Nano Banana or prepare the views locally.
+5. Follow the [turnaround skill](../.agents/skills/ba-sd-turnarounds/SKILL.md) before generating images. For an outfit, use the original character. For a new character, select one suitable game model for proportions. Prepare a [clean scale sheet and a separate review overlay](tools.md#proportion-guides). Verify landmarks and adjust for intentional differences such as heel height. If no comparable model is available, mark the fallback measurements as provisional.
 
 ### Generate one design in two treatments
 
@@ -53,7 +54,9 @@ When compositing a pose guide, keep the head, torso, and legs in the same camera
 
 First establish the **flat-color master**. Retain authored color details, linework, and intentional painted accents. Exclude scene lighting, cast shadows, highlights from the light rig, and ambient occlusion. For renders, use an unlit color path that preserves transparency.
 
-Derive the **shaded modeling reference** from that master. Aim for a painted figure with a soft satin finish. Lock the silhouette, pose, camera, seams, palette, accessory count, and face. Render the same scene twice or edit the flat master in place. Use any additional material example only for its surface treatment. Its character, clothing, typography, background, and view order have no authority over the design.
+**Check the flat sheet before shading.** Overlay the measured targets at one scale. Compare soles and main crown, then eyes, chin, joint heights, shoulder width, fingertip span and leg sections. Inspect the profile for depth. Repair local errors in the affected views. If the same error appears across views, fix the flat sheet first. Never infer a hidden joint from a cuff or pass a sheet on silhouette agreement alone.
+
+Derive the **shaded modeling reference** from that checked master. Aim for a painted figure with a soft satin finish. Lock the silhouette, pose, camera, seams, palette, accessory count, and face. Render the same scene twice or edit the flat master in place. Use any additional material example only for its surface treatment. Its character, clothing, typography, background, and view order have no authority over the design.
 
 | Surface | What should be visible | Watch for |
 | --- | --- | --- |
@@ -66,17 +69,25 @@ Inspect the three views at full size and at thumbnail size. An edge that appears
 
 #### Example design instruction
 
-> Keep the face and proportions of the approved character. Use the turnaround for the pose and the new design for the outfit. Use any mannequin only to judge fit. Draw the same character from the front, the character's left, and the back. Keep the feet aligned and the whole silhouette inside each column. Preserve every asymmetric detail on its original side. Use flat local colors, a plain background, and no labels.
+For a new character, replace the brackets with the checked text from `proportions.txt` and the design details. For an outfit, explicitly preserve the original character's face and approved features.
+
+> Create one orthographic 16:9 sheet. Image 1 defines the character and outfit. Use Image 2 only for framing, pose and proportions. [Measured targets.] Use three equal columns in order from front to anatomical left profile to back. Center the body in each column. Keep all soles aligned. [Identity, outfit, asymmetry and any intentional differences.] Leave out the other character's features. Return flat local colors on white with clear margins and no guides, shadows or labels.
+
+#### Example correction instruction
+
+> Edit the 16:9 flat sheet in Image 1. Use Image 2 only for proportions. Keep [verified features and anchors] fixed. Correct [specific drift] to [measured targets] in every affected view. Preserve identity, clothing, colors and camera placement. Return the corrected sheet only.
 
 #### Example material instruction
 
-> Give this exact turnaround the soft satin finish of a painted collectible figure. Use broad highlights that follow the existing hair locks, smooth skin with gentle cheek and chin shading, and matte fabric with readable folds. Add short, soft contact shadows where parts meet, especially beneath the bangs, around the collar, and along overlapping layers. Keep eyes, mouth, patterns, colors, and every contour in place across all three views. Keep the pose, camera, framing, and background unchanged. Avoid hard cast shadows, mirror reflections, extra grooves, outlines, text, and new details.
+> Edit the verified 16:9 sheet in place. Keep all internal landmarks fixed. Give this exact turnaround the soft satin finish of a painted collectible figure. Use broad highlights that follow the existing hair locks, smooth skin with gentle cheek and chin shading, and matte fabric with readable folds. Add short, soft contact shadows where parts meet, especially beneath the bangs, around the collar, and along overlapping layers. Keep eyes, mouth, patterns, colors, and every contour in place across all three views. Keep the pose, camera, framing, and background unchanged. Avoid hard cast shadows, mirror reflections, extra grooves, outlines, text, and new details.
 
-Overlay the two outputs and inspect face, hem, cuffs, hair tips, floating parts, and ground line. Compare front and back for consistent left/right details. Repair drift before proceeding. A convenient filename or a claimed 16:9 ratio does not establish the actual layout. Inspect borders and gutters. For irregular sheets, locate each full silhouette, recenter with padding at a shared scale, and verify the seams before splitting. Keep the original.
+Check the shaded sheet against the same game targets and the flat master. Overlay the two outputs and inspect face, hem, cuffs, hair tips, floating parts, and ground line. Compare front and back for consistent left/right details. Repair drift before proceeding. A convenient filename or a claimed 16:9 ratio does not establish the actual layout. Inspect borders and gutters. For irregular sheets, locate each full silhouette, recenter with padding at a shared scale, and verify the seams before splitting. Keep the original.
 
 Check a face close-up against the identity reference, even when the silhouettes match perfectly. An exported atlas can lack a runtime mouth, eye layer, or expression. Recover the intended detail from an approved reference in a working copy when possible. Record any reconstruction and keep the original untouched.
 
 ## 4. Evaluate optional 3D drafts
+
+If existing drafts already answer the construction questions, keep them and record which dimensions to correct during modeling. Regenerate only for a specific missing view or shape that improved inputs could resolve. Repeating an unchanged sheet can reproduce the same proportion error.
 
 Split the verified shaded sheet into `front.png`, `left.png`, and `back.png`. Keep the flat sheet for painting. Check the selected provider's actual view labels and accepted inputs. Do not mirror a left view into a right view for an asymmetric character.
 

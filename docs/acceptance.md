@@ -7,6 +7,7 @@ The agent runs these checks, fixes failures, and repeats affected tests. Use the
 | Area | Check | Evidence |
 | --- | --- | --- |
 | Identity | Compare the approved face, head-to-body ratio, and protected features in the same pose and projection. | Front and side overlays, close-up, measured landmark differences |
+| Proportions | Compare both sheets and the reimported rest pose with the same game targets. Separate framing changes from changes in head size, reach and leg thickness. | [Scale overlays](tools.md#proportion-guides), measured differences and unverified landmarks |
 | Design | Check silhouette, colors, front-to-back continuity, accessory counts, and left/right placement. | Flat and shaded three-view sheets, plus a three-quarter render |
 | Material reference | Check hair separation, soft facial transitions, fabric volume, and contact shadows. Verify that printed details remain flat and that shading has not changed the silhouette. | Matched close-ups of the hair, mouth, and layered clothing |
 | Geometry | Measure final triangulated counts by part. Inspect open boundaries, unintended internal faces, normals, intersections, loose geometry, and joint loops. | Counts and wireframe views, including any intentional open shells |
