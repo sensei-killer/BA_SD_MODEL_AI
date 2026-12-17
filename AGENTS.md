@@ -11,6 +11,7 @@ Your job is to deliver a usable character. Own preparation, production, and veri
 - For all versions of one character, use `--all-variants --out` with a new private directory. Add `--views` for turnarounds and cross-format comparisons. Follow `variants.json` and check the warnings in each `source.json` before doing any manual investigation. Use `--cafe` for a single separate cafe rig.
 - Reserve `--full` for an explicit request for the extended library, outlines, effects, or scene geometry. A request for the original character, equipment, or both Blender and FBX files uses the default export.
 - For an authorized Gemini image request, use the [optional Chrome tool](scripts/gemini/README.md). Confirm the private manifest and selected account, submit one approved step, and inspect the downloaded original. Use a reviewed master for material edits. Compare the pose with the original rig before accepting the sheet.
+- Before a paid 3D draft, compare the available options for the selected account and input mode. Check the model version, candidate count, per-candidate face budgets, batch price, and sharing settings. Prefer the authorized option with more useful candidates at the same cost. Check [draft generation](docs/production.md#4-evaluate-optional-3d-drafts) before submitting.
 - If a reference is missing, find a suitable permitted substitute or propose a specific inference. Clearly distinguish measured features from estimates. Ask a single combined question only when essential information cannot be inferred.
 
 ## One production decision

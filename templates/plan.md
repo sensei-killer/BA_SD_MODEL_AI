@@ -29,7 +29,7 @@
 
 ## Execution and approval
 
-[State the recommended route, services already used, data that would leave the workspace, remaining cost ceiling, local fallback, deliverables, and any real limitations. Use zero for a local-only job. Name any extra permission separately.]
+[State the recommended route, services already used, expected candidates per paid request, sharing settings, data that would leave the workspace, remaining cost ceiling, local fallback, deliverables, and any real limitations. Use zero for a local-only job. Name any extra permission separately.]
 
 **Decision requested**
 
