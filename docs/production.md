@@ -79,9 +79,15 @@ For a new character, replace the brackets with the checked text from `proportion
 
 #### Example material instruction
 
-> Edit the verified 16:9 sheet in place. Keep all internal landmarks fixed. Give this exact turnaround the soft satin finish of a painted collectible figure. Use broad highlights that follow the existing hair locks, smooth skin with gentle cheek and chin shading, and matte fabric with readable folds. Add short, soft contact shadows where parts meet, especially beneath the bangs, around the collar, and along overlapping layers. Keep eyes, mouth, patterns, colors, and every contour in place across all three views. Keep the pose, camera, framing, and background unchanged. Avoid hard cast shadows, mirror reflections, extra grooves, outlines, text, and new details.
+The checked flat sheet is the only layout reference. For a specific finish or a previous result that looks flat, supply tight material close-ups as Image 2. Exclude full figures, text and camera guides. Keep the same depth cues in either prompt.
 
-Check the shaded sheet against the same game targets and the flat master. Overlay the two outputs and inspect face, hem, cuffs, hair tips, floating parts, and ground line. Compare front and back for consistent left/right details. Repair drift before proceeding. A convenient filename or a claimed 16:9 ratio does not establish the actual layout. Inspect borders and gutters. For irregular sheets, locate each full silhouette, recenter with padding at a shared scale, and verify the seams before splitting. Keep the original.
+> Edit the full 16:9 master in place as orthographic views of one fully modeled, hand-painted 3D figure. Preserve the exact layout, margins, silhouette, colors, pose and facial landmarks. Keep white space above the highest accessory and below every sole. Use a colored MatCap with a broad studio key and soft fill. Use smooth transitions from light through midtones to shadow on curved surfaces. Show rim thickness and short contact shadows at overlaps. Let satin highlights follow hair masses. Keep cloth matte with distinct fold planes and flat printed details. Depth must read at thumbnail size without heavier outlines. Return only the full sheet. No zoom, crop, added seams, props, text or ground shadow.
+
+With material close-ups, append these instructions.
+
+> Image 1 alone controls geometry, color and framing. Match only the highlight width, shading contrast and contact shadows in Image 2. Ignore its layout, edges, motifs and objects.
+
+Check the shaded sheet against the same game targets and the flat master. A clipped tip cannot be recovered by padding. Restore it from a verified matching view or request a correction, then check again. Overlay the two outputs and inspect face, hem, cuffs, hair tips, floating parts, and ground line. Compare front and back for consistent left/right details. Repair drift before proceeding. A convenient filename or a claimed 16:9 ratio does not establish the actual layout. Inspect borders and gutters. For irregular sheets, locate each full silhouette, recenter with padding at a shared scale, and verify the seams before splitting. Keep the original.
 
 Check a face close-up against the identity reference, even when the silhouettes match perfectly. An exported atlas can lack a runtime mouth, eye layer, or expression. Recover the intended detail from an approved reference in a working copy when possible. Record any reconstruction and keep the original untouched.
 
