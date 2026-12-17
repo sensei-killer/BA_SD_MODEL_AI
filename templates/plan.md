@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | Preserve | [Face landmarks, silhouette, rig, expressions] | [Source and comparison] |
 | Change | [Outfit, hair, accessories, materials] | [Design detail] |
+| Adapt | [How a comparable part works and what to change] | [Reference model, part, and wireframe or cross section] |
 | Infer | [Hidden back, overlaps, unresolved colors] | [Reason and fallback] |
 | Resolve | [Most important conflict between references] | [Which source wins and why] |
 
@@ -25,6 +26,8 @@
 | Mesh | [Triangle budget by part and total] | [Comparable models and count method] |
 | Textures | [Maps, sizes, UV and alpha rules] | [Material samples and UV checks] |
 | Rig | [Skeleton, rest pose, limits, expressions] | [Reference and pose tests] |
+| Removable parts, if any | [What comes off together, exposed surfaces, adjacent fit] | [Supported switches or FBX variants] |
+| Motion | [Required poses and outfit combinations] | [Views, contact checks, and reset test] |
 | Export | [Axes, scale, target application] | [Clean import test] |
 
 ## Execution and approval

@@ -10,12 +10,15 @@ The agent runs these checks, fixes failures, and repeats affected tests. Use the
 | Design | Check silhouette, colors, front-to-back continuity, accessory counts, and left/right placement. | Flat and shaded three-view sheets, plus a three-quarter render |
 | Material reference | Check hair separation, soft facial transitions, fabric volume, and contact shadows. Verify that printed details remain flat and that shading has not changed the silhouette. | Matched close-ups of the hair, mouth, and layered clothing |
 | Geometry | Measure final triangulated counts by part. Inspect open boundaries, unintended internal faces, normals, intersections, loose geometry, and joint loops. | Counts and wireframe views, including any intentional open shells |
-| Removable items | Toggle each requested item independently and in combination in Blender and the reimported FBX. Check hidden surfaces, hair, straps, seams, shading, and weights in motion. | A view of each supported combination and a list of any required switches |
-| UVs | Check missing UVs, unintended overlap, distortion, texel density, seams, and padding at target resolution. | UV overlay, checker render, and documented exceptions |
+| Clothing | Compare [openings and layers](modeling.md#apply-only-where-relevant) with the reference mesh. Check seams, lining, and clearance in motion. Distinguish intended overlaps from visible clipping. | Reference and build cross sections, plus matching pose views |
+| Removable items | Toggle items in Blender and in any reimported multipart FBX. For merged exports, import each supported FBX variant. Check exposed surfaces and strap fit in motion. Moving a hidden prop must leave the remaining mesh unchanged. | Each supported combination, its switches or file, and the reset result |
+| UVs | Check for missing UVs, unintended overlaps, and mirrored lettering or seams. Allow shared solid swatches. Check stretch, texel density, and padding at target resolution. | UV overlay, checker render, and shared regions |
 | Textures | Reopen without source folders. Check image links, color treatment, masks, alpha edges, and painted detail at gameplay size. | Material list, atlas sizes, close-up and small preview |
 | Rig | Compare bone names, hierarchy, rest pose, scale, and binding against the plan. Find unweighted vertices, stray assignments, unnormalized weights, and excess influences. | Skeleton comparison, counts, and worst affected regions |
 | Deformation | Inspect shoulders raised, elbows and knees bent, hips flexed, head turned, and supported expressions. Check hair, sleeves, skirt, and attached parts for collapse or clipping. | Front, side, and three-quarter pose renders |
 | Export | Open the saved Blender file and import the FBX in a separate clean scene. Compare transforms, orientation, scale, geometry, UVs, materials, rig, and poses. Run target-engine checks if required. | Import log, comparison images, and named software versions |
+
+For reported defects, reproduce the outfit, camera, and pose. Compare before and after, then test nearby poses and reset. State which combinations and motions were tested.
 
 Use **pass**, **fail**, **untested**, or **not applicable** for each result. Explain every exception. A clean Blender import does not establish engine compatibility. A successful export command alone does not establish that the exported asset works.
 

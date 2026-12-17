@@ -28,7 +28,7 @@ If only a design is available, infer a provisional base from the design and any 
 | --- | --- | --- |
 | Who is this? | Same-character model and close-ups | Preserve facial landmarks, head volume, eye spacing, and signature features unless the brief changes them. |
 | What is new? | Approved design and written brief | Follow the outfit, accessories, layering, and intentional asymmetry. Preserve the wearer's left and right. |
-| How should it be built? | Comparable game-ready models | Measure topology, material splits, texture density, rig hierarchy, and deformation choices. |
+| How should it be built? | Permitted game models with similar construction | Apply the [modeling rules](modeling.md). Identify the reference part, how it works, and what needs to change. |
 | What color is it? | Approved flat-color views and source swatches | Use the design to resolve color drift. Keep generated lighting out of the base color. |
 | What is the shape? | Aligned shaded views and silhouettes | Check side depth and rear construction against the design. |
 | What is hidden? | Several views, then optional generated geometry | Treat the generated FBX as a spatial hypothesis. Record guesses about unseen surfaces. |
@@ -45,7 +45,7 @@ Choose comparable characters by proportions, outfit complexity, and intended use
 2. Use orthographic cameras. Define front by the face and **left by the character's anatomical left**. The left camera looks at the character's left side. Confirm orientation with an asymmetric feature. Record camera transforms, pose, scale, and ground line.
 3. Center the same body axis in all views. Fit the largest projected extent across all three cameras, including hair and floating accessories. Leave visible clearance, use one scale, and align the feet. Do not independently zoom each view.
 4. Use a 16:9 canvas with three equal columns in the order **front, left, back**. A convenient default is 3072 x 1728 with three 1024 x 1728 panels. Keep labels, dividers, extra poses, and background shadows off the generation inputs.
-5. Render the base character and prepare a clean base image if none exists. Give the image tool the base image, base turnaround, and new design, each with its role stated. A service such as Nano Banana may be used when available and authorized. A local paint or render pass can serve the same role.
+5. Render the base character and prepare missing views. Label each input by purpose. Use the approved character for identity and proportions, a generic mannequin for fit, and the new design for clothing. Use an authorized image service such as Nano Banana or prepare the views locally.
 
 ### Generate one design in two treatments
 
@@ -66,7 +66,7 @@ Inspect the three views at full size and at thumbnail size. An edge that appears
 
 #### Example design instruction
 
-> Use the base portrait for identity, the base turnaround for proportions and pose, and the design for the outfit. Draw the same character from the front, the character's left, and the back. Keep the feet aligned and the whole silhouette inside each column. Preserve every asymmetric detail on its original side. Use flat local colors, a plain background, and no labels.
+> Keep the face and proportions of the approved character. Use the turnaround for the pose and the new design for the outfit. Use any mannequin only to judge fit. Draw the same character from the front, the character's left, and the back. Keep the feet aligned and the whole silhouette inside each column. Preserve every asymmetric detail on its original side. Use flat local colors, a plain background, and no labels.
 
 #### Example material instruction
 
@@ -96,11 +96,10 @@ Fill out [the plan](../templates/plan.md). Show the proposed interpretation, any
 
 ## 6. Build to the approved targets
 
-- **Form and mesh.** Block in the main masses and compare the silhouette at both close-up and gameplay scale. Refine face and hair, then clothing layers and small details. Put loops where joints move and geometry where it affects the outline. Separate rigid and deforming parts deliberately. Check shading normals and intersections.
-- **Removable items.** Give independently removable items separate objects that share the character's origin and rig. Finish every newly exposed surface, including hair under hats and inner layers under outerwear. Keep straps and fasteners with the item they belong to. Check how each item fits with and without neighboring layers.
-- **UVs and paint.** Place seams behind visible edges. Match measured texture density and atlas organization. Preserve unique UV space for asymmetric details. Document deliberate stacking. Paint from the flat master, inspect mip levels and edge padding, and keep masks separate from display color.
-- **Materials and expression.** Identify how the reference handles face changes, eyes, hair, transparent edges, and floating details. Reproduce the approved behavior in the target renderer. Supply an export-compatible fallback for Blender-specific effects.
-- **Rig and weights.** Match approved hierarchy, rest transforms, units, and naming. Fit the skeleton to the body, normalize weights, remove stray influences, and test garment motion and attachments. Check expressions and extreme poses from more than one angle.
-- **Iteration.** Save checkpoints privately. Render, inspect, correct, and retest. Recheck dependent work after each correction. A topology change can invalidate UVs and weights. A scale change can invalidate the rig and export.
+Use the [modeling rules](modeling.md) for the parts in the approved design. Check the silhouette up close and at gameplay size before detailing the mesh.
 
-Finish with the [acceptance checks](acceptance.md). Deliver the verified files together and keep work-in-progress artifacts separate.
+- **Editable and game versions.** Use a common origin and rig for both versions. When merging, preserve part boundaries, corner normals, UVs, and weights. Check how straps fit with each outfit. For switches that depend on Blender, export each supported combination as a separate FBX.
+- **Textures and materials.** Paint from the flat master. Check atlas padding, mip levels, masks, transparency, and expression layers. Reproduce the approved expressions in the target renderer. Provide exportable alternatives for Blender-only effects.
+- **Rig and iteration.** Preserve the approved rest pose, hierarchy, names, and units. Normalize weights and remove stray influences. Save private checkpoints. After editing topology, recheck UVs and weights. After scaling, recheck the rig and exports.
+
+Run the [acceptance checks](acceptance.md), fix failures, and repeat affected tests. Keep work in progress separate from the verified delivery.

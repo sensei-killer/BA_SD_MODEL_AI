@@ -28,13 +28,14 @@ For a request covering every local version of a character, the agent can [export
 
 The person commissioning the model should not have to open Blender, split images, operate generation sites, or organize the project for the agent. External services are optional. A local workflow must remain available.
 
-## Read in order
+## Agent reference
 
 1. [Agent instructions](AGENTS.md) define the approval boundary and how to work independently.
-2. [Production guide](docs/production.md) covers reference selection, cameras, image generation, modeling, and delivery.
-3. [Plan template](templates/plan.md) is filled in by the agent and reviewed once by the user.
-4. [Acceptance checks](docs/acceptance.md) specify what counts as a finished asset.
-5. [Local tools](docs/tools.md) cover optional character lookup, inventory, and turnarounds.
+2. [Modeling rules](docs/modeling.md) explain how to study a comparable game mesh, adapt its construction, and test the parts in the design.
+3. [Production guide](docs/production.md) covers reference selection, cameras, image generation, and delivery.
+4. [Plan template](templates/plan.md) records the choices the user reviews once.
+5. [Acceptance checks](docs/acceptance.md) specify what counts as a finished asset.
+6. [Local tools](docs/tools.md) cover optional character lookup, inventory, and turnarounds.
 
 ## Implementation status
 

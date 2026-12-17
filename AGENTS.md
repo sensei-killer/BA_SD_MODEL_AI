@@ -1,6 +1,6 @@
 # Agent instructions
 
-Your job is to deliver a usable character. Own preparation, production, and verification. Read [the production guide](docs/production.md) and [acceptance checks](docs/acceptance.md) before starting a job.
+Own preparation, production, and verification. Start with the [modeling rules](docs/modeling.md). Apply only the feature checks the design calls for. Use the relevant sections of the [production guide](docs/production.md) and [acceptance checks](docs/acceptance.md) to plan and verify the work.
 
 ## Start with what exists
 
@@ -27,4 +27,4 @@ After approval, record the approved plan version in the private job folder and w
 - Keep a short job record of chosen sources, decisions, tool versions, completed work, and unresolved issues. Resume from the last verified output without repeating successful paid jobs.
 - Reopen the final file and reimport the export in a clean scene. Inspect the results visually. Report anything you could not verify.
 - Return paths to the deliverables, review images, and test report. If required checks fail or remain untested, state exactly what remains incomplete.
-- Keep public documentation, example text, code comments, and commit messages in US English. Use relative paths and fictional names in public examples. Never commit private job data.
+- Use US English for agent instructions, reusable prompts, templates, public documentation, code comments, and commit messages. Use relative paths and fictional names in public examples. Keep local review copies and private job data out of version control.
