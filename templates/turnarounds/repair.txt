@@ -1,0 +1,11 @@
+Correct the affected regions of the flat sheet in Image 1 across all three views. Use Image 2 only for the game proportions and stance. Preserve the 16:9 layout, panel centers and facing directions.
+
+{scale}
+
+{repair}
+
+Keep all unaffected features, colors, seams and markings fixed. Preserve the eye shape, mouth, asymmetry and clothing layers from the design. Ignore details belonging to the scale reference.
+
+{details}
+
+Keep all extremities and ornaments in frame. Return only the corrected unlit sheet on white without labels or shadows.

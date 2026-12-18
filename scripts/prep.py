@@ -11,8 +11,12 @@ from tempfile import TemporaryDirectory
 from PIL import Image, ImageChops, ImageColor, ImageOps, UnidentifiedImageError
 
 if __package__:
+    from .game_shader import LIGHTS
+    from .game_shader.inputs import load_table
     from .study_maps import prepare_maps
 else:
+    from game_shader import LIGHTS
+    from game_shader.inputs import load_table
     from study_maps import prepare_maps
 
 VIEWS = ("front", "left", "back")
@@ -139,23 +143,120 @@ def validate_pair(flat, shaded):
 
 
 def study_model(opt):
+    if opt.shading == "game":
+        if opt.inspect_only or opt.no_auto_maps:
+            raise ValueError("Use a game render with explicit bindings, without --inspect-only or --no-auto-maps")
+        if opt.outline_width is not None and not 0 <= opt.outline_width <= 6:
+            raise ValueError("Use an outline width from 0 to 6")
+        if opt.source.suffix.lower() != ".blend":
+            raise ValueError("Use the editable .blend for game rendering. Check the FBX separately")
+        return game_study(opt)
+    if opt.game_inputs or opt.game_light or opt.outline_width is not None:
+        raise ValueError("Game material settings require --shading game")
+    run_study(opt, opt.output)
+
+
+def game_study(opt):
+    source = opt.source.resolve(strict=True)
+    inputs = opt.game_inputs or source.with_name("shader-inputs.json")
+    if not inputs.is_file():
+        raise ValueError("Provide --game-inputs or use a character export with shader-inputs.json")
+    table = load_table(inputs, source)
+    target = opt.output.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent, prefix=".game-") as root:
+        folder = Path(root) / "render"
+        job = Path(root) / "job.json"
+        job.write_text(json.dumps(table, allow_nan=False), encoding="utf-8")
+        run_study(opt, folder, job)
+        report = json.loads((folder / "study.json").read_text(encoding="utf-8"))
+        images = []
+        bounds = {}
+        for view in (*VIEWS, "three-quarter"):
+            image = read_image(folder / "angles" / (view + ".png"))
+            box = image.getchannel("A").getbbox()
+            if not box or 0 in box[:2] or box[2] == image.width or box[3] == image.height:
+                raise ValueError(f"Empty or clipped game view: {view}")
+            bounds[view] = box
+            if view in VIEWS:
+                images.append(image)
+        sheet = compose(images, opt.width)
+        with (folder / "game.png").open("xb") as stream:
+            sheet.save(stream, "PNG")
+        preview = Image.new("RGB", sheet.size, "#e8e8e8")
+        preview.paste(sheet, mask=sheet.getchannel("A"))
+        with (folder / "preview.png").open("xb") as stream:
+            preview.save(stream, "PNG")
+        report["bounds"] = bounds
+        report["outputs"] = {"blend": "game.blend", "sheet": "game.png", "preview": "preview.png",
+                             "perspective": "angles/three-quarter.png"}
+        (folder / "study.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("Choose a new render directory")
+        folder.rename(target)
+    print(json.dumps({"directory": str(target), **report["outputs"], "warnings": report["warnings"]}))
+
+
+def inspection_command(opt, output):
     helper = Path(__file__).resolve().with_name("blender_study.py")
     command = [opt.blender, "-b", "--factory-startup", "--disable-autoexec",
                "--python-exit-code", "1", "-P", str(helper), "--",
-               str(opt.source.resolve(strict=True)), str(opt.output.resolve()),
-               f"--front={opt.front}", "--width", str(opt.width), "--samples", str(opt.samples)]
-    command.append(f"--shading={opt.shading}")
-    for key in ("include", "exclude", "material"):
+               str(opt.source.resolve(strict=True)), str(output.resolve()),
+               f"--front={opt.front}"]
+    for key in ("include", "exclude"):
         for pattern in getattr(opt, key):
             command.append(f"--{key}={pattern}")
+    return command
+
+
+def audit_model(opt):
+    if __package__:
+        from .audit_review import finish
+    else:
+        from audit_review import finish
+    if opt.sheet and not opt.targets:
+        raise ValueError("A design overlay needs --targets for the common projection")
+    out = opt.output.resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out.parent, prefix=".audit-") as root:
+        folder = Path(root) / "measurements"
+        command = [*inspection_command(opt, folder), "--audit"]
+        for key in ("checks", "targets"):
+            path = getattr(opt, key)
+            if path:
+                command.extend(["--" + key, str(path.resolve(strict=True))])
+        subprocess.run(command, check=True)
+        summary = finish(folder, opt.reference, opt.sheet, opt.targets)
+        if out.exists() or out.is_symlink():
+            raise FileExistsError(f"Choose a new output directory: {out}")
+        folder.rename(out)
+    print(json.dumps(summary))
+    if opt.fail_on_conflict and (summary["conflicts"] or summary["pose_conflicts"]):
+        sys.exit(2)
+
+
+def run_study(opt, output, job=None):
+    command = inspection_command(opt, output)
+    command.extend(["--width", str(opt.width), "--samples", str(opt.samples), f"--shading={opt.shading}"])
+    command.extend(f"--material={pattern}" for pattern in opt.material)
     if opt.inspect_only:
         command.append("--inspect-only")
+    if job:
+        command.extend(["--game-job", str(job), "--game-light", opt.game_light or "formation",
+                        "--outline-width", str(1 if opt.outline_width is None else opt.outline_width)])
     with TemporaryDirectory(prefix="figure-maps-") as scratch:
         command.extend(prepare_maps(opt, scratch))
+        if job:
+            proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  encoding="utf-8", errors="replace")
+            if proc.returncode:
+                raise ValueError("Game render failed. " + proc.stdout[-2200:])
+            return
         subprocess.run(command, check=True)
     report = json.loads((opt.output / "study.json").read_text(encoding="utf-8"))
     if opt.inspect_only:
-        print(json.dumps({"visible_meshes": report["selected"], "front": report["front"]}))
+        print(json.dumps({"visible_meshes": report["selected"], "front": report["front"],
+                          "totals": report["totals"], "landmarks": report["landmark_status"]}))
         return
     groups = {kind: [read_image(opt.output / kind / f"{name}.png") for name in VIEWS]
               for kind in ("flat", "shaded")}
@@ -183,17 +284,28 @@ def main(args=None):
     scan.add_argument("folder", type=Path)
     scan.add_argument("output", type=Path)
     study = commands.add_parser("study", help="Inspect or render a Blender or FBX model")
-    study.add_argument("source", type=Path)
-    study.add_argument("output", type=Path, help="New directory for study files")
-    study.add_argument("--blender", default="blender", help="Path to the Blender executable")
+    audit = commands.add_parser("audit", help="Measure parts, joins, proportions and fixed-scale views")
+    for step in (study, audit):
+        step.add_argument("source", type=Path)
+        step.add_argument("output", type=Path, help="New directory for results")
+        step.add_argument("--blender", default="blender", help="Path to the Blender executable")
+        step.add_argument("--include", action="append", default=[], help="Mesh name or glob. Repeatable")
+        step.add_argument("--exclude", action="append", default=[], help="Mesh name or glob. Repeatable")
+        step.add_argument("--front", choices=["auto", "+X", "-X", "+Y", "-Y"], default="auto")
+    audit.add_argument("--checks", type=Path, help="Private JSON with part selectors and checks")
+    audit.add_argument("--targets", type=Path, help="Project turnaround targets.json for landmark comparisons")
+    audit.add_argument("--sheet", type=Path, help="Overlay three full views on the aligned project sheet")
+    audit.add_argument("--reference", type=Path, help="Earlier audit directory with matching view names")
+    audit.add_argument("--fail-on-conflict", action="store_true",
+                       help="Keep the evidence and exit 2 for a conflicting join or pose")
     study.add_argument("--inspect-only", action="store_true", help="Measure without rendering")
-    study.add_argument("--include", action="append", default=[], help="Mesh name or glob. Repeatable")
-    study.add_argument("--exclude", action="append", default=[], help="Mesh name or glob. Repeatable")
-    study.add_argument("--front", choices=["auto", "+X", "-X", "+Y", "-Y"], default="auto")
     study.add_argument("--width", type=int, default=3072)
     study.add_argument("--samples", type=int, default=16)
-    study.add_argument("--shading", choices=("figure", "simple"), default="figure",
-                       help="Use a matte figure finish or the original simple shading")
+    study.add_argument("--shading", choices=("figure", "simple", "game"), default="figure",
+                       help="Use the figure, simple or game material treatment")
+    study.add_argument("--game-inputs", type=Path, help="Game material table, default shader-inputs.json")
+    study.add_argument("--game-light", choices=LIGHTS, help="Game lighting profile, default formation")
+    study.add_argument("--outline-width", type=float, help="Game outline scale from 0 to 6, default 1")
     study.add_argument("--material", action="append", default=[], metavar="PATTERN=ROLE",
                        help="Override a figure material role, e.g. '*Fringe*=hair'. Repeatable")
     study.add_argument("--hair-mask", type=Path, help="Optional hair edge mask in the green channel")
@@ -215,10 +327,12 @@ def main(args=None):
     pack.add_argument("--background", default="transparent", help="Transparent or a color such as #ffffff")
     opt = parser.parse_args(args)
     out = opt.output
-    if out.exists():
+    if out.exists() or out.is_symlink():
         raise FileExistsError(f"Choose a new output path. Already exists: {out}")
     if opt.action == "study":
         study_model(opt)
+    elif opt.action == "audit":
+        audit_model(opt)
     elif opt.action == "inventory":
         data = inventory(opt.folder)
         if out.suffix.lower() != ".json":

@@ -24,6 +24,7 @@
 | --- | --- | --- |
 | Scale and proportions | [Sole to main crown, head ratio, eye line, chin, reach and leg profile] | [Game reference, both overlays, residual drift and intentional changes] |
 | Mesh | [Triangle budget by part and total] | [Comparable models and count method] |
+| Form and joins | [Main masses, visible openings, support for each movable part] | [Source part, observed construction, adaptation, aligned views and local checks] |
 | Textures | [Maps, sizes, UV and alpha rules] | [Material samples and UV checks] |
 | Rig | [Skeleton, rest pose, limits, expressions] | [Reference and pose tests] |
 | Removable parts, if any | [What comes off together, exposed surfaces, adjacent fit] | [Supported switches or FBX variants] |

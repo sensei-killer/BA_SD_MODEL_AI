@@ -36,7 +36,12 @@ The person commissioning the model should not have to open Blender, split images
 4. [Plan template](templates/plan.md) records the choices the user reviews once.
 5. [Acceptance checks](docs/acceptance.md) specify what counts as a finished asset.
 6. [Local tools](docs/tools.md) cover optional character lookup, inventory, and turnarounds.
-7. The [turnaround skill](.agents/skills/ba-sd-turnarounds/SKILL.md) lives in this checkout. Agents can read it directly before image generation.
+7. [BA Game material rendering](docs/game-shader.md) documents the Agent render mode, channel matrix, authored tables, and map checks.
+8. The [turnaround skill](.agents/skills/ba-sd-turnarounds/SKILL.md) lives in this checkout. Agents can read it directly before image generation.
+
+## Model review
+
+Run the [model audit](docs/model-audit.md) on an authorized example and on the working mesh. Compare the design overlay, unlit color, clay, triangulation and sections with one scale. Check local joins, seam weights and specified poses. The agent reviews what the numbers cannot establish, including facial likeness, how cloth hangs and where hair separates.
 
 ## Implementation status
 
@@ -46,7 +51,9 @@ The [proportion tools](docs/tools.md#proportion-guides) turn a measured game ref
 
 The [default shaded preview](docs/tools.md#material-settings) has the finish of a painted figure. Soft highlights follow the hair, matte cloth retains its folds, and nearby parts cast short contact shadows. Keep the flat version for color sampling. Use the shaded version to judge form.
 
-The optional [Gemini web tool](scripts/gemini/README.md) uses an approved, signed-in Chrome session to generate one sheet at a time. It can turn a reviewed color sheet and a material sample into a shaded modeling reference. A local manifest makes the source of each edit explicit. The tool checks the selected account, input files, and request receipt before sending.
+**Use two images for every [shaded turnaround](docs/production.md#example-material-instruction), including the first attempt and every retry.** The checked flat-color master goes first and controls the design and framing. A single sheet of material close-ups goes second and guides the surface finish.
+
+The optional [Gemini web tool](scripts/gemini/README.md) uses an approved, signed-in Chrome session to generate one sheet at a time. A local manifest makes the source of each edit explicit. The tool checks the selected account, input files, and request receipt before sending.
 
 The agent selects the outfit, checks facial details and materials, and builds the final asset. Hosted 3D generation remains separate.
 

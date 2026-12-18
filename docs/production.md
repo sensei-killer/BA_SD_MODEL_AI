@@ -50,19 +50,46 @@ Choose comparable characters by proportions, outfit complexity, and intended use
 
 ### Generate one design in two treatments
 
+Generate the [four editable prompts](../templates/turnarounds/) locally with the verified job measurements. Use a new output directory. Omit `--brief` to start from the design images alone.
+
+```sh
+python scripts/turnaround.py prompts work/sample/guide/targets.json work/sample/prompts --brief work/sample/brief.json
+```
+
+The agent prepares the optional private JSON from the approved design and observed drift. Use short English instructions. Each field is optional.
+
+```json
+{
+  "identity": "Keep the straight upper eyelids and amber pupils.",
+  "outfit": "Keep the shorter left sleeve and the woven pattern along the hem.",
+  "exclude": "Leave out the detachable lantern.",
+  "repair": "Lower the fingertips in all three views. Keep the shoe baseline fixed.",
+  "material": "Round the sleeves. Preserve the flat woven motif."
+}
+```
+
+| Prompt | Image 1 | Image 2 |
+| --- | --- | --- |
+| `flat.txt` | Design | Clean game turnaround |
+| `repair.txt` | Flat sheet with an observed error | Same clean game turnaround |
+| `shaded.txt` | Checked flat-color master | One sheet of material close-ups |
+| `shaded-reference.txt` | Same checked flat-color master | Same sheet of material close-ups |
+
+**Use exactly two input images for every shaded turnaround, including the first attempt and every retry.** Choose either `shaded.txt` or the shorter `shaded-reference.txt` for a single edit. Always return to the checked flat master for a retry so shading does not accumulate. Compare the eye shape, pupils, mouth and directional prints with the design at each check. The tool writes text only.
+
 When compositing a pose guide, keep the head, torso, and legs in the same camera space. Compare the projected joint origins with the guide and the resulting sheet. A knee can bend naturally in the source while the whole leg is displaced in the composite. Correct the misplaced layer, keep the measured bend, and never infer the exact joint position from the outline of loose pants.
 
 First establish the **flat-color master**. Retain authored color details, linework, and intentional painted accents. Exclude scene lighting, cast shadows, highlights from the light rig, and ambient occlusion. For renders, use an unlit color path that preserves transparency.
 
 **Check the flat sheet before shading.** Overlay the measured targets at one scale. Compare soles and main crown, then eyes, chin, joint heights, shoulder width, fingertip span and leg sections. Inspect the profile for depth. Repair local errors in the affected views. If the same error appears across views, fix the flat sheet first. Never infer a hidden joint from a cuff or pass a sheet on silhouette agreement alone.
 
-Derive the **shaded modeling reference** from that checked master. Aim for a painted figure with a soft satin finish. Lock the silhouette, pose, camera, seams, palette, accessory count, and face. Render the same scene twice or edit the flat master in place. Use any additional material example only for its surface treatment. Its character, clothing, typography, background, and view order have no authority over the design.
+Derive the **shaded modeling reference** from that checked master. Aim for a painted figure with a soft satin finish. Lock the silhouette, pose, camera, seams, palette, accessory count, and face. When rendering an existing model locally, use the same scene and cameras for both treatments. For an image edit, lock the design and layout to Image 1. Use the material close-ups in Image 2 only for surface finish.
 
 | Surface | What should be visible | Watch for |
 | --- | --- | --- |
 | Hair | Broad highlights following the existing locks, with soft separation at overlaps | Stripes, white streaks, or invented grooves |
 | Face and skin | A gentle transition around cheeks and chin, with readable eyes and mouth | Decal borders, hollow eyes, and waxy hot spots |
-| Clothing | Matte folds, sleeve volume, and the thickness of collars and hems | Gloss that covers the print or turns a flat motif into relief |
+| Clothing | Matte fabric, the intended sleeve volume, and visible garment edges | Gloss that obscures the print, invented folds, or painted motifs modeled as relief |
 | Accessories | Small, controlled highlights and local contact shadows | Black halos around parts or highlights that erase the silhouette |
 
 Inspect the three views at full size and at thumbnail size. An edge that appears only in the shaded version might be a material boundary. Confirm it in the flat version or source mesh before modeling a new seam.
@@ -79,13 +106,11 @@ For a new character, replace the brackets with the checked text from `proportion
 
 #### Example material instruction
 
-The checked flat sheet is the only layout reference. For a specific finish or a previous result that looks flat, supply tight material close-ups as Image 2. Exclude full figures, text and camera guides. Keep the same depth cues in either prompt.
+Supply the checked flat master as Image 1. For Image 2, crop details such as hair, cheeks, a sleeve edge and overlapping fabric from permitted references. Combine them into one image without full figures, text or camera guides. Keep the clean game scale sheet for the flat and repair steps.
 
-> Edit the full 16:9 master in place as orthographic views of one fully modeled, hand-painted 3D figure. Preserve the exact layout, margins, silhouette, colors, pose and facial landmarks. Keep white space above the highest accessory and below every sole. Use a colored MatCap with a broad studio key and soft fill. Use smooth transitions from light through midtones to shadow on curved surfaces. Show rim thickness and short contact shadows at overlaps. Let satin highlights follow hair masses. Keep cloth matte with distinct fold planes and flat printed details. Depth must read at thumbnail size without heavier outlines. Return only the full sheet. No zoom, crop, added seams, props, text or ground shadow.
-
-With material close-ups, append these instructions.
-
-> Image 1 alone controls geometry, color and framing. Match only the highlight width, shading contrast and contact shadows in Image 2. Ignore its layout, edges, motifs and objects.
+> Edit the 16:9 flat master in Image 1 in place. Preserve its three orthographic views, margins, silhouette, pose, expression, seams and colors. Keep white space above the highest accessory and below every sole. Use the material close-ups in Image 2 only for highlight width, shading contrast, edge thickness and contact shadows. Ignore the sample layout, character features, clothing and motifs.
+>
+> Use a colored MatCap with a broad studio key and soft fill. Let soft satin highlights follow the hair masses. Round the cheeks and limbs. Keep fabric matte and printed details flat. Follow the selected garment reference. Add cloth relief only where the design or reference shows it, with smooth fabric between localized changes. Show short contact shadows at overlaps. Keep depth visible at thumbnail size without heavier outlines. Return only the complete shaded sheet. No zoom, crop, added seams, props, text or ground shadow.
 
 Check the shaded sheet against the same game targets and the flat master. A clipped tip cannot be recovered by padding. Restore it from a verified matching view or request a correction, then check again. Overlay the two outputs and inspect face, hem, cuffs, hair tips, floating parts, and ground line. Compare front and back for consistent left/right details. Repair drift before proceeding. A convenient filename or a claimed 16:9 ratio does not establish the actual layout. Inspect borders and gutters. For irregular sheets, locate each full silhouette, recenter with padding at a shared scale, and verify the seams before splitting. Keep the original.
 
@@ -113,10 +138,13 @@ Fill out [the plan](../templates/plan.md). Show the proposed interpretation, any
 
 ## 6. Build to the approved targets
 
-Use the [modeling rules](modeling.md) for the parts in the approved design. Check the silhouette up close and at gameplay size before detailing the mesh.
+Follow the [modeling rules](modeling.md) for each part and revision. Inspect the equivalent game mesh first. Check the silhouette up close and at gameplay size before detailing. Resolve visible defects in the rest model with wireframe, untextured, and unlit views before testing poses.
+
+Run a [model audit](model-audit.md) on the main forms and again where the construction changes. Record which design feature controls the silhouette, what the original mesh does beneath it, and how the build differs. Use local comparisons for the face, hair, garment openings and other high-risk connections. If a sheet and an earlier numeric target disagree, show both measurements and check the approved design before moving the mesh.
 
 - **Editable and game versions.** Use a common origin and rig for both versions. When merging, preserve part boundaries, corner normals, UVs, and weights. Check how straps fit with each outfit. For switches that depend on Blender, export each supported combination as a separate FBX.
 - **Textures and materials.** Paint from the flat master. Check atlas padding, mip levels, masks, transparency, and expression layers. Reproduce the approved expressions in the target renderer. Provide exportable alternatives for Blender-only effects.
+- **Game render.** When the target needs the measured desktop appearance, run the separate native game render after the clean export. Use the channel matrix in [game-shader.md](game-shader.md). Keep the ordinary FBX acceptance and the game appearance check as separate results.
 - **Rig and iteration.** Preserve the approved rest pose, hierarchy, names, and units. Normalize weights and remove stray influences. Save private checkpoints. After editing topology, recheck UVs and weights. After scaling, recheck the rig and exports.
 
 Run the [acceptance checks](acceptance.md), fix failures, and repeat affected tests. Keep work in progress separate from the verified delivery.

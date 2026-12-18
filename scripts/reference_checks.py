@@ -37,7 +37,7 @@ def render(blender, source, dest, *options):
     return json.loads((dest / "study.json").read_text(encoding="utf-8"))
 
 
-def render_and_compare(blender, folder, report):
+def render_and_compare(blender, folder, report, game=None):
     """Render at the known reference orientation. Never edit the source or keep an FBX import cache."""
     blend, fbx = folder / report["blend"], folder / report["fbx"]["file"]
     views = folder / "views"
@@ -66,17 +66,42 @@ def render_and_compare(blender, folder, report):
             # Allow subpixel rasterization differences after the FBX round trip.
             if checks[side]["fraction"] > 0.005:
                 report["warnings"].append(f"{fbx.name}: check {side} color and opacity against the Blender file")
-    return {"preview": "views/preview.png", "attachments": "views/attachments/preview.png",
-            "selected": clean["selected"], "fbx_comparison": checks}
+    result = {"preview": "views/preview.png", "attachments": "views/attachments/preview.png",
+              "selected": clean["selected"], "fbx_comparison": checks}
+    if game:
+        # Keep the independent FBX comparison on the original flat images.
+        if not report.get("game_shader"):
+            raise ValueError("No supported game materials. Check the shader bundles or use --shading figure")
+        flags = ["--shading", "game", "--game-light", game["light"],
+                 "--outline-width", str(game["outline"])]
+        def draw(base, selected, *args):
+            dest = base / "game"
+            study = render(blender, blend, dest, *flags, *args)
+            if set(study["selected"]) != set(selected["selected"]) or not study["shading"]["reopened"]:
+                raise ValueError("The game render copy did not match the original selection")
+            for warning in study["warnings"]:
+                if warning not in report["warnings"]:
+                    report["warnings"].append(warning)
+            return {key: (dest / path).relative_to(folder).as_posix()
+                    for key, path in study["outputs"].items()}
+
+        result["game"] = draw(views, clean, "--width", "3072", "--samples", "32")
+        if set(clean["selected"]) != set(original["selected"]):
+            result["game_attachments"] = draw(attached, original, *options)
+        else:
+            result["game_attachments"] = result["game"]
+    return result
 
 
-def comparison_sheet(folder, variants):
+def comparison_sheet(folder, variants, game=False):
     """Align the front views on one baseline at a common number of pixels per model unit."""
     items = []
     for item in variants:
         root = folder / item["folder"] / "views"
+        if game:
+            root = root / "game"
         report = json.loads((root / "study.json").read_text(encoding="utf-8"))
-        path = root / "shaded" / "front.png"
+        path = root / ("angles" if game else "shaded") / "front.png"
         with Image.open(path) as im:
             unit = report["camera"]["ortho_scale"] / im.height
             bounds = im.getchannel("A").getbbox()
@@ -107,6 +132,7 @@ def comparison_sheet(folder, variants):
             label = item["key"]
         draw.text((cx, ground + 40), label, font=title, anchor="mm", fill="#182c45")
         draw.text((cx, ground + 83), item["folder"], font=caption, anchor="mm", fill="#4f6b8d")
-    with (folder / "comparison.png").open("xb") as stream:
+    filename = "game-comparison.png" if game else "comparison.png"
+    with (folder / filename).open("xb") as stream:
         canvas.save(stream, "PNG")
-    return "comparison.png"
+    return filename

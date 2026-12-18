@@ -1,0 +1,9 @@
+Create one 16:9 orthographic SD modeling sheet with three equal columns. Show the front, the character's anatomical left side facing screen left, then the back. Use the same scale in each view.
+
+Use the clean game turnaround in Image 2 only for framing, pose and proportions. {scale}
+
+Image 1 defines the face, hair, outfit, colors and asymmetry. Match the upper eyelid, pupil shape, gaze and mouth. Preserve directional prints and the order of clothing layers. Ignore any callouts. Omit unrelated features of the scale reference.
+
+{details}
+
+Keep the whole figure and every worn ornament inside each panel. Use unlit local colors on white. No shadows, labels, guides or dividers. Return only the sheet.

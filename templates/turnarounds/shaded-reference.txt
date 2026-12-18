@@ -1,0 +1,9 @@
+Relight Image 1 in place as a colored MatCap render of one painted 3D game figure. Image 1 alone sets the 16:9 layout, front, anatomical left and back views, pose, silhouette, colors and expression. Lock the centers, gutters and margins. {frame}
+
+Use the material close-ups in Image 2 only for highlight width, shading contrast, edge thickness and contact shadows. Ignore the sample layout, shapes, colors and character details.
+
+Roll soft light continuously across rounded hair masses, cheeks and limbs. Show edge thickness and narrow contact shadows where layers overlap. Preserve matte fabric, fine markings and flat prints.
+
+{material}
+
+Lock the eyes, pupils, mouth, fingers and asymmetry. Keep every tip in frame. No zoom, crop, new seams, extra props, text or ground shadow. Output only Image 1 with the new shading.

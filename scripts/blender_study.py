@@ -262,6 +262,7 @@ def build_scene(objects, graph, width, samples, warnings):
         ev = obj.evaluated_get(graph)
         mesh = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=graph)
         preview = bpy.data.objects.new(obj.name + " preview", mesh)
+        preview["audit_source"] = obj.name
         preview.matrix_world = ev.matrix_world.copy()
         scene.collection.objects.link(preview)
         points.extend(ev.matrix_world @ vert.co for vert in mesh.vertices)
@@ -320,18 +321,26 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--inspect-only", action="store_true")
+    parser.add_argument("--audit", action="store_true")
+    parser.add_argument("--checks", type=Path)
+    parser.add_argument("--targets", type=Path)
     parser.add_argument("--include", action="append", default=[])
     parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--front", choices=["auto", *AXES], default="auto")
     parser.add_argument("--width", type=int, default=3072)
     parser.add_argument("--samples", type=int, default=16)
-    parser.add_argument("--shading", choices=("figure", "simple"), default="figure")
+    parser.add_argument("--shading", choices=("figure", "simple", "game"), default="figure")
+    parser.add_argument("--game-job", type=Path)
+    parser.add_argument("--game-light", default="formation")
+    parser.add_argument("--outline-width", type=float, default=1.0)
     parser.add_argument("--material", action="append", default=[])
     parser.add_argument("--hair-mask", type=Path)
     parser.add_argument("--hair-spec", type=Path)
     parser.add_argument("--body-mask", type=Path)
     parser.add_argument("--auto-map", action="append", default=[])
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    if args.audit:
+        args.inspect_only = True
     rules = parse_roles(args.material)
     src, out = args.source.resolve(strict=True), args.output.resolve()
     if args.width < 48 or args.width % 48 or args.samples < 1:
@@ -351,21 +360,35 @@ def main():
                 and (not study_only or o.get("group") == "Character")
                 and (not args.include or any(fnmatchcase(o.name, p) for p in args.include))
                 and not any(fnmatchcase(o.name, p) for p in args.exclude)]
-    axis = infer_front(arms) if args.front == "auto" else args.front
+    linked = {o.find_armature() for o in selected} - {None}
+    axis = infer_front(linked or arms) if args.front == "auto" else args.front
+    names = {obj.name for obj in selected}
+    totals = {key: sum(r[key] for r in records if r["name"] in names)
+              for key in ("vertices", "triangles")}
+    totals["meshes"] = len(selected)
     report = {"source": src.name, "blender": bpy.app.version_string, "front": axis,
               "frame": bpy.context.scene.frame_current, "meshes": records,
               "materials": [material_info(m) for m in sorted(materials, key=lambda m: m.name)],
               "armatures": [{"name": a.name, "bones": len(a.data.bones)} for a in arms],
-              "selected": [o.name for o in selected], "warnings": []}
+              "selected": [o.name for o in selected], "totals": totals, "warnings": []}
     if not args.inspect_only and not axis:
         raise ValueError("Could not infer front. Inspect the model and set --front=-Y or another axis")
-    if not args.inspect_only and not selected:
+    if (not args.inspect_only or args.audit) and not selected:
         raise ValueError("No visible mesh matches the selection")
     out.mkdir(parents=True)
-    if not args.inspect_only:
+    report["landmark_status"] = "unverified"
+    if selected and axis:
         marks = turnaround_landmarks(selected, graph, axis)
         if marks:
             report["landmarks"] = marks
+            report["landmark_status"] = "estimated"
+    if args.audit:
+        from model_audit import run
+        run(args, selected, graph, report, build_scene)
+    if args.shading == "game" and not args.inspect_only:
+        from game_shader.scene import render
+        render(args, report, selected, graph, Vector(AXES[axis]))
+    elif not args.inspect_only:
         scene, previews, center, size = build_scene(selected, graph, args.width, args.samples,
                                                     report["warnings"])
         roles = {name: choose_role(name, rules) for name in previews} if args.shading == "figure" else {}

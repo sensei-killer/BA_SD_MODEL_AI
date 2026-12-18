@@ -1,4 +1,4 @@
-"""Make a clean game turnaround, or compare a generated sheet with the same scale."""
+"""Prepare a scale guide, write measured prompts, or check a generated sheet."""
 
 import argparse
 import json
@@ -95,18 +95,45 @@ def frame(sheet, camera, target, width):
     return result
 
 
-def prompt(target):
+def prompt(target, *, reference=True):
     m = target["landmarks"]
     h = m["heights"]
     c = h["crown"]
-    values = ", ".join(f"{key} {h[key]/c:.0%}" for key in ("eyes", "chin", "fingertips", "knee")
+    values = ", ".join(f"{key} {h[key]/c:.0%}" for key in ("eyes", "chin", "shoulder", "fingertips", "knee")
                        if key in h)
-    return (f"Match Image 2 in all three views. Place the main crown {target['sole']-target['height']:.1%} "
+    source = "Match Image 2 in all three views. " if reference else ""
+    return (f"{source}Place the main crown {target['sole']-target['height']:.1%} "
             f"down the canvas and the soles {target['sole']:.1%} down. Keep about "
             f"{c/(c-h['chin']):.2f} heads from soles to main crown, excluding ornaments. "
             f"Measure upward from the soles as a fraction of that height. Aim for {values}. "
             f"Front and back fingertip span is {m['span']/c:.0%} of that height. "
             "Preserve the shoulder width, arm slope, leg thickness and side profile of the stance.\n")
+
+
+def prompts(targets, out, *, brief=None):
+    """Fill only public template fields, leaving paths and measurement metadata private."""
+    target = read(targets)
+    validate(target)
+    fields = {"identity": "", "outfit": "", "exclude": "", "repair": "", "material": ""}
+    notes = read(brief) if brief else {}
+    if not isinstance(notes, dict) or notes.keys() - fields.keys():
+        raise ValueError("Expected a JSON object with optional fields " + ", ".join(fields))
+    for key, value in notes.items():
+        if not isinstance(value, str):
+            raise ValueError(f"Expected text in {key}")
+        fields[key] = " ".join(value.split())
+    fields["scale"] = prompt(target, reference=False).strip()
+    fields["details"] = " ".join(filter(None, (fields["identity"], fields["outfit"], fields["exclude"])))
+    fields["frame"] = (f"Keep the main crown {target['sole']-target['height']:.1%} down the canvas "
+                       f"and the soles {target['sole']:.1%} down.")
+    templates = Path(__file__).resolve().parents[1] / "templates" / "turnarounds"
+    rendered = {}
+    for name in ("flat", "repair", "shaded", "shaded-reference"):
+        text = (templates / f"{name}.txt").read_text(encoding="utf-8").format_map(fields)
+        rendered[name] = "\n\n".join(line.strip() for line in text.splitlines() if line.strip()) + "\n"
+    out.mkdir(parents=True, exist_ok=False)
+    for name, text in rendered.items():
+        (out / f"{name}.txt").write_text(text, encoding="utf-8")
 
 
 def grid(target, height):
@@ -165,6 +192,12 @@ def compare(target, size, observed):
             if "chin" in marks:
                 info["heads"] = round(height / (marks["chin"] - marks["crown"]), 3)
         report["views"][view] = info
+    measured = sum(len(v["observed_px"]) for v in report["views"].values())
+    missing = sum(len(v["unverified"]) for v in report["views"].values())
+    report["coverage"] = {
+        "mode": "overlay_only" if not measured else "partial" if missing else "measured",
+        "observed": measured, "unverified": missing,
+    }
     return report
 
 
@@ -255,6 +288,7 @@ def check(targets, sheet, out, *, marks=None):
     out.mkdir(parents=True, exist_ok=False)
     review.save(out / "overlay.png")
     write(out / "comparison.json", report)
+    return report["coverage"]
 
 
 def main():
@@ -267,18 +301,31 @@ def main():
     guide.add_argument("--height", type=float, default=.75, help="Body height as a fraction of canvas height")
     guide.add_argument("--sole", type=float, default=.90, help="Sole line as a fraction from the top")
     guide.add_argument("--landmarks", type=Path, help="Verified world measurements in study landmark format")
+    generate = steps.add_parser("prompts", help="Write four local turnaround prompts from verified targets")
+    generate.add_argument("targets", type=Path)
+    generate.add_argument("out", type=Path)
+    generate.add_argument("--brief", type=Path, help="Optional private JSON with design and editing notes")
     review = steps.add_parser("check", help="Overlay the reference scale on a generated sheet")
     review.add_argument("targets", type=Path)
     review.add_argument("sheet", type=Path)
     review.add_argument("out", type=Path)
     review.add_argument("--marks", type=Path, help="Optional per-view JSON of visible measurements in pixels")
     args = vars(parser.parse_args())
-    run = build if args.pop("step") == "build" else check
+    run = {"build": build, "prompts": prompts, "check": check}[args.pop("step")]
     try:
-        run(**args)
+        result = run(**args)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
-    print("Inspect overlay.png. Check the crown, footwear, joint positions and any hidden landmarks.")
+    if run is prompts:
+        print("Review the four local prompts and verify the image order before use.")
+    elif run is check:
+        print(json.dumps(result))
+        if not result["observed"]:
+            print("Overlay only. No measurements were supplied. Use --marks to measure drift.")
+        else:
+            print("Inspect the overlay and review any unverified landmarks before accepting the sheet.")
+    else:
+        print("Inspect overlay.png. Check the crown, footwear, joint positions and any hidden landmarks.")
 
 
 if __name__ == "__main__":

@@ -15,11 +15,14 @@ The agent runs these checks, fixes failures, and repeats affected tests. Use the
 | Removable items | Toggle items in Blender and in any reimported multipart FBX. For merged exports, import each supported FBX variant. Check exposed surfaces and strap fit in motion. Moving a hidden prop must leave the remaining mesh unchanged. | Each supported combination, its switches or file, and the reset result |
 | UVs | Check for missing UVs, unintended overlaps, and mirrored lettering or seams. Allow shared solid swatches. Check stretch, texel density, and padding at target resolution. | UV overlay, checker render, and shared regions |
 | Textures | Reopen without source folders. Check image links, color treatment, masks, alpha edges, and painted detail at gameplay size. | Material list, atlas sizes, close-up and small preview |
+| Game material render | If requested, check the native game copy independently from the clean FBX export. Verify shader rows, channel color spaces, UV transforms, alpha mode, lighting preset, and outline correspondence. | shader-inputs.json, shader-geometry.json, views/game/study.json, three orthographic game views, perspective view |
 | Rig | Compare bone names, hierarchy, rest pose, scale, and binding against the plan. Find unweighted vertices, stray assignments, unnormalized weights, and excess influences. | Skeleton comparison, counts, and worst affected regions |
 | Deformation | Inspect shoulders raised, elbows and knees bent, hips flexed, head turned, and supported expressions. Check hair, sleeves, skirt, and attached parts for collapse or clipping. | Front, side, and three-quarter pose renders |
 | Export | Open the saved Blender file and import the FBX in a separate clean scene. Compare transforms, orientation, scale, geometry, UVs, materials, rig, and poses. Run target-engine checks if required. | Import log, comparison images, and named software versions |
 
 For reported defects, reproduce the outfit, camera, and pose. Compare before and after, then test nearby poses and reset. State which combinations and motions were tested.
+
+Read [model audit coverage](model-audit.md#read-the-results) before assigning a result. A mesh can have normalized weights while the hand misses its cuff. A matching head ratio can hide a misplaced eye. Treat missing landmarks, unresolved joins, unreviewed images and motion without a measurable response as open items. Compare each finding with the design and the construction of the reference. Recheck the same region after corrections.
 
 Use **pass**, **fail**, **untested**, or **not applicable** for each result. Explain every exception. A clean Blender import does not establish engine compatibility. A successful export command alone does not establish that the exported asset works.
 

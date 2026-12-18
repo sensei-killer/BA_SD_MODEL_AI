@@ -11,6 +11,11 @@ import sys
 import tempfile
 import unicodedata
 
+if __package__:
+    from .game_shader import LIGHTS
+else:
+    from game_shader import LIGHTS
+
 
 CONFIG = Path(__file__).resolve().parents[2] / "shared" / "unpack.json"
 LANGUAGES = ("zh", "en", "ja", "ko")
@@ -215,7 +220,7 @@ def read_variants(keys, groups, sources, files_only):
                 break
 
 
-def run_family(keys, groups, names, sources, output, blender, views):
+def run_family(keys, groups, names, sources, output, blender, views, game=None):
     """Publish the complete set together. A failed export leaves no partial target."""
     result = {"keys": keys, "variants": []}
     if keys[0] not in names:
@@ -228,12 +233,16 @@ def run_family(keys, groups, names, sources, output, blender, views):
             if folder is None:
                 entry["files"] = [str(p) for p in reader.used]
             else:
-                report = export_reference(reader, data, folder / label, blender, views)
+                settings = {"game": game} if game else {}
+                report = export_reference(reader, data, folder / label, blender, views, **settings)
                 entry.update(blend=report["blend"], fbx=report["fbx"]["file"],
                              meshes=len(report["objects"]), bones=report["bones"])
                 if views:
                     entry["preview"] = f"{label}/views/preview.png"
                     entry["attachments"] = f"{label}/views/attachments/preview.png"
+                    if game:
+                        entry["game"] = {key: f"{label}/{value}" for key, value in report["views"]["game"].items()}
+                        entry["game_attachments"] = f"{label}/" + report["views"]["game_attachments"]["preview"]
             result["variants"].append(entry)
 
     if output is None:
@@ -250,6 +259,8 @@ def run_family(keys, groups, names, sources, output, blender, views):
                 else:
                     from reference_checks import comparison_sheet
                 result["comparison"] = comparison_sheet(folder, result["variants"])
+                if game:
+                    result["game_comparison"] = comparison_sheet(folder, result["variants"], game=True)
             (folder / "variants.json").write_text(json.dumps(result, indent=2, ensure_ascii=False),
                                                    encoding="utf-8")
             if output.exists() or output.is_symlink():
@@ -257,12 +268,13 @@ def run_family(keys, groups, names, sources, output, blender, views):
             folder.rename(output)
         return {"directory": str(output), "count": len(result["variants"]), "index": "variants.json",
                 **({"comparison": result["comparison"]} if "comparison" in result else {}),
+                **({"game_comparison": result["game_comparison"]} if "game_comparison" in result else {}),
                 "warnings": ([result["warning"]] if "warning" in result else [])
                             + [w for entry in result["variants"] for w in entry["warnings"]]}
     return result
 
 
-def export_reference(reader, character, output, blender, views=False):
+def export_reference(reader, character, output, blender, views=False, game=None):
     """Write outputs in a private staging directory and publish only after verification."""
     key, mode = reader.key, getattr(reader, "mode", "study")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -302,12 +314,21 @@ def export_reference(reader, character, output, blender, views=False):
             report["library"] = "assets.json"
             (stage / "assets.json").write_text(json.dumps(reader.library, indent=2, allow_nan=False),
                                                encoding="utf-8")
+        if mode == "character":
+            if __package__:
+                from .game_shader.export import collect
+            else:
+                from game_shader.export import collect
+            shader = collect(reader, character, stage)
+            if shader:
+                report["game_shader"] = shader
+            report["files"] = [p.name for p in reader.used]
         if views:
             if __package__:
                 from .reference_checks import render_and_compare
             else:
                 from reference_checks import render_and_compare
-            report["views"] = render_and_compare(blender, stage, report)
+            report["views"] = render_and_compare(blender, stage, report, game)
         (stage / "source.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         if output.exists() or output.is_symlink():
             raise FileExistsError("Output already exists")
@@ -334,7 +355,11 @@ def main(argv=None):
     scope.add_argument("--all-variants", action="store_true",
                        help="Find all outfits and separate cafe rigs for one character")
     parser.add_argument("--views", action="store_true",
-                        help="Render clean turnarounds and compare Blender and FBX previews")
+                        help="Render game and figure views and compare the Blender and FBX previews")
+    parser.add_argument("--shading", choices=("game", "figure"),
+                        help="With --views, include game renders (default) or keep only the figure studies")
+    parser.add_argument("--game-light", choices=LIGHTS, help="Lighting with --views, default formation")
+    parser.add_argument("--outline-width", type=float, help="Game outline scale from 0 to 6, default 1")
     parser.set_defaults(scope="character")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", type=Path, help="Write a new, optional TSV cross-reference")
@@ -352,6 +377,16 @@ def main(argv=None):
         parser.error("--all-variants cannot be combined with --body")
     if args.views and (not args.out or args.scope != "character"):
         parser.error("--views requires a character export with --out")
+    if (args.shading or args.game_light or args.outline_width is not None) and not args.views:
+        parser.error("Render settings require --views")
+    if args.shading == "figure" and (args.game_light or args.outline_width is not None):
+        parser.error("Game settings require game rendering")
+    if args.outline_width is not None and not 0 <= args.outline_width <= 6:
+        parser.error("Use an outline width from 0 to 6")
+    game = None
+    if args.views and args.shading != "figure":
+        game = {"light": args.game_light or "formation",
+                "outline": args.outline_width if args.outline_width is not None else 1.0}
     if args.out and (args.out.exists() or args.out.is_symlink()):
         raise FileExistsError("Output exists. Use the existing reference or choose a new directory")
     if args.table and (args.table.exists() or args.table.is_symlink()):
@@ -407,7 +442,7 @@ def main(argv=None):
     sources = (index.parent, rows, root, preload, source_path)
     if args.all_variants:
         keys = family_keys(groups, names, key)
-        result = run_family(keys, groups, names, sources, output if args.out else None, blender, args.views)
+        result = run_family(keys, groups, names, sources, output if args.out else None, blender, args.views, game)
         print(json.dumps(result, ensure_ascii=False))
         return
     readers = {"study": CharacterSource, "full": FullSource, "character": ModelSource}
@@ -419,11 +454,14 @@ def main(argv=None):
                           "warnings": reader.warnings}, ensure_ascii=False))
         return
 
-    report = export_reference(reader, character, output, blender, args.views)
+    report = export_reference(reader, character, output, blender, args.views, game)
     print(json.dumps({"key": key, "reference": str(output / report["blend"]),
                       **({"fbx": str(output / (key + ".fbx")), "meshes": len(report["objects"])}
                          if "fbx" in report else {}),
                       "textures": len(report["textures"]), "bones": report["bones"],
+                      **({"game_shader": report["game_shader"]} if "game_shader" in report else {}),
+                      **({"game": report["views"]["game"], "game_attachments": report["views"]["game_attachments"]}
+                         if game else {}),
                       "warnings": reader.warnings}, ensure_ascii=False))
 
 

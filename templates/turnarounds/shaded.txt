@@ -1,0 +1,9 @@
+Relight the checked 16:9 flat turnaround in Image 1 in place. Image 1 alone defines the design, colors, expression, pose and framing. Show three orthographic renders of one fully modeled, hand-painted 3D game figure. Lock the front, anatomical left and back views, panel centers, gutters, margins and silhouette. {frame}
+
+Use the material close-ups in Image 2 only for highlight width, shading contrast, edge thickness and contact shadows. Ignore the sample layout, colors, character features, clothing and motifs.
+
+Use a colored MatCap with a broad upper-left studio light, soft fill and short contact shadows. Roll a wide satin highlight across each hair mass. Round the cheeks and chin. Give the limbs a light-facing plane, a midtone and a darker underside. Show thickness at openings and separate overlapping layers by depth. Keep fabric matte and readable at thumbnail size.
+
+{material}
+
+Preserve eye shape, pupils, mouth, fingers, asymmetry, colors and flat printed motifs. Keep every tip in frame. No zoom, crop, new seams, extra folds, added props, text or ground shadow. Return the full sheet only.

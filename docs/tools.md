@@ -1,6 +1,6 @@
 # Local preparation tools
 
-These commands are for the agent. The user can leave the source files in place. Use Python 3.11 or newer and Pillow in the agent's working environment. Run from the repository root.
+These commands are for the agent. The user can leave the source files in place. Use Python 3.11 or newer and Pillow in the agent's working environment. Run from the repository root. The optional native game material renderer is documented in [BA Game material rendering](game-shader.md).
 
 ```sh
 python -m pip install -r requirements.txt
@@ -8,15 +8,34 @@ python scripts/prep.py inventory work/example/input work/example/inventory.json
 python scripts/prep.py split work/example/shaded.png work/example/views
 python scripts/prep.py pack work/example/views/front.png work/example/views/left.png work/example/views/back.png work/example/combined.png
 python -m unittest discover -s tests -v
+python scripts/game_maps.py list
 ```
 
 The tool runs locally. It creates new outputs and refuses to replace existing files or split directories. Use a new revision path when rerunning. Keep inventories private, as relative filenames may identify a project.
+
+## Choose the next check
+
+| Question | Tool | Evidence to open |
+| --- | --- | --- |
+| Which objects, UVs and rig belong to the outfit? | [Study](#study) with `--inspect-only` | `study.json`, especially `selected` and `totals` |
+| Does a sheet preserve measured proportions? | [Proportion guides](#proportion-guides) | `comparison.json` coverage and the overlay |
+| Does the actual mesh match the design and reference construction? | [Model audit](model-audit.md) | `audit.json`, design overlay, local wireframes and sections |
+| Does a seam stay together in a particular pose? | [Pose probe](model-audit.md#probe-a-pose) | Posed join, displacement, reset error and separate pose images |
+| Are the materials reading the intended channels? | [Game material rendering](game-shader.md) | UV probes, material table and render copy |
+
+### Game material render
+
+After a character export, run scripts/prep.py study with --shading game to create a disposable Blender render copy with native BA Game 1.0 nodes. It keeps the ordinary flat and shaded studies separate. Use --game-light formation, cafe, cool, or day, and use --outline-width 0 to disable the shell. The render report records source bindings, color spaces, sampler settings, alpha mode, vertex-color layer, axes, outline correspondence, and excluded expression materials.
+
+The complete workflow accepts --views on scripts/unpack.py. It writes shader-inputs.json and shader-geometry.json beside assets.json, then adds views/game/ and views/attachments/game/. These are review renders. The clean FBX still contains the source material export.
+
+Use scripts/game_maps.py for lossless channel operations, map validation, direction encoding, and UV probes. Check the source color space for the main and weapon textures. Keep masks and hair direction data in Non-Color with independent alpha. Follow the full channel matrix and painting sequence in [game-shader.md](game-shader.md).
 
 ## Optional Gemini image generation
 
 Use the [Chrome adapter and manifest guide](../scripts/gemini/README.md) for an authorized image request. Keep each character's files in its own private job directory. The adapter is self-contained in this checkout. Install its optional dependencies with `npm ci --prefix scripts/gemini --ignore-scripts`. The other tools work without Node.js.
 
-Run `python scripts/gemini_web.py work/example/gemini.web.json` to check the local queue without a browser. Before submitting a material edit, verify that its parent is the reviewed color sheet and the other input supplies only the surface finish. Check the source skeleton in the same camera before accepting a new master. Preserve an existing knee bend and correct any shift caused by compositing.
+Run `python scripts/gemini_web.py work/example/gemini.web.json` to check the local queue without a browser. For the first material edit and every retry, verify that the first attachment is the checked flat master and the second is one sheet of material close-ups. Check the source skeleton in the same camera before accepting a new master. Preserve an existing knee bend and correct any shift caused by compositing.
 
 ## Optional character lookup
 
@@ -119,6 +138,35 @@ For a default or full Blender export, `study` renders the visible `Character` gr
 
 Use `--study-only` for the smaller Blender-only reference with key-prefixed body, head, face, hair, and halo parts. This mode stores preview PNGs beside the model and requires `--body` when several numbered outfits are available. All three modes support `--files` to list dependencies without creating files.
 
+### Texture advice for character references
+
+For default and full exports, use `assets.json` to match each material's `slots` to the original files in `textures/Character/`. Check the UV scale, offset, and actual shader variant. A shared solid map or an unusual filename can be correct. Keep the originals and edit copies. The following advice comes from sampled Windows character passes. The [figure preview](#material-settings) uses its own approximations.
+
+| Input | What to check before painting |
+| --- | --- |
+| `_MainTex` | Use the original base color for sampling. Check the texture's color space, usually sRGB. For opaque `Layer4`, alpha feeds the output alpha channel. In cutout variants it also controls clipping. Keep the RGB values even at zero alpha. The shadow palette comes from the material. |
+| `_MaskTex.G` | On the sampled body, hair, and face shaders, the green contribution is `(1 - 2G) × _MaskGSensitivity`. With positive sensitivity, values above 0.5 favor shadow and values below 0.5 favor light. Start near 128/255 and check the same UV patch under two view angles. |
+| `_MaskTex.A` | For `C-General/Layer4`, 8-bit values 0–63, 64–127, 128–191, and 192–255 select parameter sets 0–3. Each set has its own shadow tint, threshold, and rim controls. Sample the actual skin, cloth, and trim islands to identify the sets. Keep painted values away from the boundaries and extend each region into the padding. A filtered sample at exactly 0.25, 0.5, or 0.75 can leave all four weights at zero. |
+| `_MaskTex.R/B` | Inspect the variant. The tested general inline shader uses R for interior lines. Hair and face can use R for a shadow adjustment. B controls glow on general and hair materials, while `C-Transparent-ST` uses it for opacity. |
+| `_HairSpecTex` | Keep all four channels. RGB encodes a direction in object space as `2 × RGB - 1`. Alpha sets the threshold `1 - A` for the directional highlight. Preserve RGB even at zero alpha. Keep the original alpha range. Stretching it to 0–1 can spread a narrow highlight across the hair. |
+| `_SourceTex` | On the tested weapon shader, R affects the highlight and G affects the shadow. Check the source color space per material. Some weapon maps use sRGB. |
+
+**Check opacity per material slot.** One base color texture can serve both an opaque garment and a sheer overlay. Keep the garment opaque and use alpha only on the slots that need it. In the sampled `C-Simple-Transparent` and `C-General/Transparent` passes, opacity was `_MainTex.a × _Tint.a`. A lens can be translucent even when its texture alpha is 1. The sampled `C-Transparent-ST` pass also scaled opacity using `_MaskTex.b`, `_SeeThroughTransparency`, `_SeeThroughSmoothness`, and `_SeeThroughMinValue`.
+
+Check blending, clipping, and depth writes separately. A cutout discards samples below a threshold. Alpha blending can show the color behind a surface. The sampled lenses had depth writes off, while a blended clothing layer had them on. Compare the layer hidden, at its original opacity, and fully opaque. Check overlapping folds from both sides.
+
+For linear masks and hair specular maps in Blender, use **Non-Color** and **Channel Packed** when alpha stores separate data. Inspect each channel separately, including RGB under zero alpha. Avoid treating the hair direction map as a tangent-space normal map.
+
+**If the neck and face differ**, sample both UV regions on the original base color. Use the neck's mask layer to look up the same component of `_ShadowTintR4`, `_ShadowTintG4`, and `_ShadowTintB4`. Compare that RGB triplet with the face's `_ShadowTint`. Even with identical colors, the two materials can have different thresholds, green sensitivity, and light directions. Hold the light fixed and move the camera to check the `0.77 × dot(N, V)` term in the shadow test. Keep scene lighting out of the base color.
+
+Check the coordinate system before rotating or repainting a hair highlight. The sampled hair direction and face light use the draw's object-to-world transform. For a skinned mesh, compare the renderer's root bone and bind pose with the exported mesh axes. Check a front view and a three-quarter view. The sampled face pass uses its own `_ShadowLightDir`. A hat can cast a shadow on the ground while leaving the face unchanged.
+
+Use the source shader and material when you need the coefficients. The export manifest records bindings and UV transforms. In the sampled passes, the face and hair `_ShadowTint` values and the three four-component body palette vectors matched the stored numbers directly. The weapon and general single-layer `_ShadowTint` colors followed sRGB-to-linear conversion. Check each field before converting. Leave alpha and numeric vectors unchanged.
+
+For outlines, preserve vertex color alpha and check the original outline mesh's `TANGENT.xyz`. Among paired meshes with identical triangle indices, the captured directions agreed more closely with the `OL_` mesh. The default reference skips separate outlines. An ordinary tangent generated from UVs can point in a different direction. In the sampled passes, vertex alpha scales both outline width and rim lighting. Check these attributes before repainting edges.
+
+When adapting to BA Auto Material (BAAM), check the installed node group's thresholds and palette. Remap a separate mask copy only if necessary. Verify the result against the reference with the same pose and camera. Preserve the original node group.
+
 ### Full source export
 
 Reserve `--full` for an explicit request for the extended library or its extra assets. Use a separate private directory.
@@ -135,7 +183,7 @@ This mode matches exact character keys in the index and container paths. It foll
 
 These tools reconstruct static references from compiled assets. They preserve source triangles, UVs, material slots, bind positions, and weights where available. Bone display lengths are approximate. Check the preview for missing accessories, the intended outfit, and a complete face. Unusual naming, split bundles, or items attached only at runtime may need separate inspection. Items can sit apart in the bind pose.
 
-The tools cannot recover the artist's original FBX bytes or layered artwork. They do not simulate particles, game shaders, animation, or runtime attachments. A mouth atlas may be packed even if the static preview lacks a mouth. Check verified facial references and review `source.json` for warnings. The source bundles remain read-only.
+The tools cannot recover the artist's original FBX bytes or layered artwork. The optional game render reproduces selected static material passes. Runtime particles, animation, and attachments remain outside this tool. A mouth atlas may be packed even if the static preview lacks a mouth. Check verified facial references and review `source.json` for warnings. The source bundles remain read-only.
 
 Run `python tests/reference_smoke.py --blender blender` to test all three exports with synthetic data. The test checks UVs, normals, packed images, skin deformation, collection contents, FBX reimport, and default study selection.
 
@@ -145,6 +193,14 @@ Scan a permitted folder recursively for common model and image extensions. The J
 
 ## Study
 
+**Inspect a comparable Blue Archive game mesh before building or fixing a part.** Locate the part with the report, isolate it with its neighbors in a working copy, and align the same landmarks without scaling. Overlay the resting meshes and sections. Trace the whole interface, such as cuff-to-wrist, skirt-to-waist and thigh, jaw-to-neck, face-to-hair, or braid-through-tie-to-root. Check the side, back, underside, and covered side.
+
+Distinguish shared edges, split UV or material seams with matching positions and weights, hidden overlaps, and intentional clearance. Check the actual attachment point. Contact farther down a strand can hide a loose root. Compare clay with unlit color to tell geometry from paint and lighting. Preserve the selected design's cuff, return, hem, and supported folds. A count estimate never justifies removing those features.
+
+The examples are evidence of possible construction, not universal counts. Game sleeves may be smooth, turned inward, banded, or layered. Preserve the cuff form that the closest sample and approved design support. Folds may be geometry, paint, or absent. Do not prescribe a fold, support-loop, or triangle count before comparison, and do not remove a visible feature to meet an estimate. Record the closest reference, what it actually does, and the local adaptation.
+
+Save the reference, observed solution, and adaptation in the private job notes. If the structure is unclear, inspect another available example. Under the [modeling rules](modeling.md), only gaps left by the authorized references allow an inferred detail. Mark it as such.
+
 Use Blender in background mode for `.blend` and `.fbx` files. Tested with Blender 5.2.2. Supply `--blender` with the path to the executable if it is outside the command search path. The helper starts Blender with factory settings and automatic script execution disabled. It creates a temporary scene and never saves over the source.
 
 ```sh
@@ -153,7 +209,7 @@ python scripts/prep.py study work/example/base.fbx work/example/preview --includ
 python scripts/prep.py study work/example/clean.blend work/example/final --front=-Y --exclude "Scenery*" --samples 16
 ```
 
-1. Read `study.json` for mesh names, evaluated triangle counts, UV layers, bounds, material images, bone counts, and basic source weight statistics. The report covers meshes in the active view layer. Weights count positive vertex group assignments to deform bones. Rigid bone parenting needs separate inspection.
+1. Read `study.json` for mesh names, evaluated triangle counts, UV layers, bounds, material images, bone counts, and basic source weight statistics. The inventory covers the active view layer. Use `selected` and `totals` for the measured selection. Weights count positive vertex group assignments to deform bones. Rigid bone parenting needs separate inspection. Inspection also estimates landmarks when the rig and front are recognizable. Use [explicit parts and joints](model-audit.md#measure-proportions) on other rigs.
 2. Inspect the thumbnails and choose one costume. Ordinary inputs include all visible meshes enabled for rendering. Blender files from the default and full exports use their visible character group. Use repeatable, case-sensitive `--include` and `--exclude` patterns to isolate the intended pieces. Exclusions take precedence. The example names are placeholders for actual mesh names.
 3. Front is the direction from the model toward the front camera in a Z-up scene. Auto mode estimates it from paired limb names. Check the result visually. If the rig is missing or ambiguous, supply `--front=-Y`, `--front=+Y`, `--front=-X`, or `--front=+X`. Objects facing a diagonal direction need alignment on a working copy.
 4. The tool renders the current evaluated pose from three orthographic views at one scale. It takes base color and opacity from a Principled BSDF, then applies the selected material treatment to a temporary copy for the shaded pass. Inspect custom shaders, atlas-driven expressions, missing textures, and alpha. Convert unsupported materials to a simple preview setup in a private copy. Non-mesh objects and collection instances require conversion to meshes first.
@@ -165,13 +221,13 @@ The default `--shading figure` uses broad, camera-relative highlights and short-
 
 The agent can override inferred material names with repeatable, case-sensitive patterns such as `--material "*Fringe*=hair" --material "*Uniform*=cloth"`. The last matching rule wins. Available roles are `hair`, `cloth`, `skin`, `face`, `expression`, `detail`, `accent`, `body`, and `matte`. Unknown materials use matte shading. Where possible, expression decals share shading with the closest face surface. Check `study.json` for the assigned roles, active maps, and whether face shading was shared.
 
-For a model named `Sample.fbx` or `Sample.blend`, the tool checks for these optional PNGs beside the model or in `textures/Character` for default and full exports. Automatic selection requires a matching base image size, compatible channel values, and one matching material named `Sample_Hair` or `Sample_Body`. This convention is specific to some exports. Always inspect the results.
+For a model named `Sample.fbx` or `Sample.blend`, the tool checks for these optional PNGs beside the model or in `textures/Character` for default and full exports. Automatic selection requires a matching base image size, compatible channel values, and one matching material named `Sample_Hair` or `Sample_Body`. These rules only describe the figure preview. For the sampled game shaders, see [texture advice](#texture-advice-for-character-references).
 
-| Optional file | Manual override | Expected data |
+| Optional file | Manual override | How the figure preview uses it |
 | --- | --- | --- |
-| `Sample_Hair_Mask.png` | `--hair-mask` | Green marks the edges of hair locks. |
-| `Sample_Hair_Spec.png` | `--hair-spec` | Alpha marks the soft highlight bands. A temporary copy is softened. |
-| `Sample_Body_Mask.png` | `--body-mask` | Packed alpha near 0.2 indicates skin, 0.6 indicates trim, and 0.4 or 0.8 indicates fabric. |
+| `Sample_Hair_Mask.png` | `--hair-mask` | Green adds relief and darkens parts of the hair. |
+| `Sample_Hair_Spec.png` | `--hair-spec` | Alpha shapes the highlight. The preview softens a temporary copy. |
+| `Sample_Body_Mask.png` | `--body-mask` | The preview approximates skin near 0.2, trim near 0.6, and cloth near 0.4 or 0.8 using mask alpha. |
 
 Pass `--no-auto-maps` to skip discovery. Manual overrides take the path to a verified map and affect all materials with its corresponding role. They use the active render UVs. If several atlases share a role, isolate the correct materials first. Never use a highlight mask as evidence of a physical cut in a surface.
 
@@ -183,10 +239,12 @@ Use the [turnaround skill](../.agents/skills/ba-sd-turnarounds/SKILL.md) with on
 
 ```sh
 python scripts/turnaround.py build work/example/final work/example/guide
+python scripts/turnaround.py prompts work/example/guide/targets.json work/example/prompts
 python scripts/turnaround.py check work/example/guide/targets.json work/example/flat.png work/example/flat-review --marks work/example/flat-marks.json
 python scripts/turnaround.py check work/example/guide/targets.json work/example/shaded.png work/example/shaded-review
 ```
 
+- **Prompts** writes text only. For flat color and repairs, Image 2 is the clean game turnaround. For [shaded turnarounds](production.md#example-material-instruction), use exactly two inputs from the first attempt onward. Attach the checked flat master first and a single sheet of material close-ups second. Both `shaded.txt` and `shaded-reference.txt` use this order. Image 1 controls design and layout. Image 2 guides only the surface finish.
 - **Build** uses the study camera and ankle midpoint to align all three views on white. Use `game-scale.png` as the pose and scale input. Check `overlay.png` privately before adapting `proportions.txt` for the prompt. Save `targets.json` with the job. The default `--height 0.75 --sole 0.90` reserves 15% above the main crown and 10% below the feet. Adjust framing for all views together. Use a width of at least 480 pixels, divisible by 48.
 - **Landmarks** in `study.json` are estimates for one compatible Bip001 rig in the rendered pose. Verify eye groups, chin, central hair strip, footwear and fingertips visually. A hat can hide the actual crown. For unsupported rigs or a bad estimate, pass `--landmarks file.json` with verified measurements in the same world units as the camera. The minimal format below uses fictional values. Optional paired joint coordinates use world XYZ in left, right order under `joints`. Keep source measurements and any revised character targets in separate files.
 
@@ -203,6 +261,8 @@ Here `origin` is the point on the ground below the ankle midpoint. Heights run u
 ```
 
 Read `comparison.json` and inspect the overlay. Positive drift means higher or wider. `drift_pct_height` compares the fixed canvas as a percentage of target body height. With both soles and crown marked, `proportion_diff_pp` compares body ratios in percentage points. If only the framing changed, correct the framing and leave the body alone. Missing observations remain unverified. The tool does not recognize anatomy in generated images or decide acceptance. Check the artwork, camera direction, actual rig, limb thickness and intentional proportion changes before continuing.
+
+The coverage mode is `overlay_only` when no observations were supplied, `partial` for some target points and `measured` when every target has a measurement. Even complete coverage needs a visual review.
 
 ## Split
 

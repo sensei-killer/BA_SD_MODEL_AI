@@ -1,0 +1,34 @@
+{
+  "parts": {
+    "shell": {"object": "Head", "material": "Shell"},
+    "neck": {"object": "Torso", "material": "Skin"},
+    "cuff": {"object": "Sleeve.L"},
+    "hand": {"object": "Hand.L"},
+    "lock": {"object": "Fringe", "component": 0},
+    "hair": {"object": "Hair"},
+    "sole": {"object": "Footwear"},
+    "iris.L": {"object": "Iris.L"},
+    "iris.R": {"object": "Iris.R"},
+    "otherHand": {"object": "Hand.R"}
+  },
+  "joins": {
+    "neckline": {"a": "shell", "b": "neck", "expect": "observe"},
+    "wrist": {"a": "cuff", "b": "hand", "expect": "contact"},
+    "root": {"a": "lock", "b": "hair", "expect": "anchor", "axis": "+Z", "depth": 0.02}
+  },
+  "landmarks": {
+    "sole": "sole",
+    "crown": "hair",
+    "chin": "shell",
+    "eyes": ["iris.L", "iris.R"],
+    "fingertips": ["hand", "otherHand"],
+    "joints": {"wrist": ["Wrist.L", "Wrist.R"]}
+  },
+  "views": {
+    "cuff": {"parts": ["cuff", "hand"], "center": [0.25,0,0.4], "span": 0.22, "direction": "-Y", "framing": "detail", "cull": true},
+    "profile": {"parts": ["shell", "neck", "hair", "lock"], "center": [0,0,0.75], "span": 0.45, "direction": "+X"},
+    "front": {"parts": ["shell", "neck", "cuff", "hand", "lock", "hair", "sole", "iris.L", "iris.R", "otherHand"], "center": [0,0,0.5], "span": 1.2, "direction": "-Y", "framing": "full"},
+    "left": {"parts": ["shell", "neck", "cuff", "hand", "lock", "hair", "sole", "iris.L", "iris.R", "otherHand"], "center": [0,0,0.5], "span": 1.2, "direction": "+X", "framing": "full"},
+    "back": {"parts": ["shell", "neck", "cuff", "hand", "lock", "hair", "sole", "iris.L", "iris.R", "otherHand"], "center": [0,0,0.5], "span": 1.2, "direction": "+Y", "framing": "full"}
+  }
+}
